@@ -69,8 +69,13 @@ public sealed partial class MainWindow
             studio=data;
             var old=(AppList.SelectedItem as MixerApp)?.Key;
             painting=true;
-            CableList.ItemsSource=data.Outputs.Where(x=>x.Cable&&!x.Auxiliary).ToArray();
-            CableList.SelectedItem=data.Outputs.FirstOrDefault(x=>x.Id==data.Cable);
+            var cableChoices = new List<OutputDevice>
+            {
+                new(StudioSettings.DirectCableMode, "免虚拟声卡直连（静音本地扬声器）", true, false, false)
+            };
+            cableChoices.AddRange(data.Outputs.Where(x => x.Cable && !x.Auxiliary));
+            CableList.ItemsSource = cableChoices;
+            CableList.SelectedItem = cableChoices.FirstOrDefault(x => x.Id == data.Cable) ?? cableChoices[0];
             SpeakerList.ItemsSource=data.Outputs.Where(x=>!x.Cable).ToArray();
             SpeakerList.SelectedItem=data.Outputs.FirstOrDefault(x=>x.Id==data.Speaker);
             AppList.ItemsSource=data.Apps;

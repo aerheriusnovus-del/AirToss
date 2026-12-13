@@ -61,7 +61,7 @@ public sealed partial class MainWindow
     void ShowRouteStatus(MixerApp app){
         var rule=AppliedRule(app);
         string actual=studio!.Outputs.FirstOrDefault(o=>o.Id==app.Actual)?.Name??"未知设备";
-        string eq=!rule.Eq.Enabled?"均衡器已关闭":!rule.Eq.HasEffect?"均衡器平直":studio.Auxiliary==null?"缺少 Hi-Fi Cable":
+        string eq=!rule.Eq.Enabled?"均衡器已关闭":!rule.Eq.HasEffect?"均衡器平直":studio.Auxiliary==null?"缺少独立虚拟均衡通道（需启用 CABLE In 16ch 或虚拟声卡）":
             !app.Active?"均衡器已启用":app.Actual==studio.Auxiliary?"均衡器已接入处理端点":"等待程序切换到均衡器端点";
         EqHint.Text=$"{(app.Active?"正在输出到 "+actual:"程序暂时无声")}  ·  {eq}";
     }

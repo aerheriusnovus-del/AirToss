@@ -196,8 +196,9 @@ public sealed class AudioService : IAudioService, IWindowsVolumeEndpoint, IAsync
     }
     public Task StopAsync() => RunAsync(() => { StopWatching(); return true; });
     private static int Percent(float scalar) => (int)Math.Round(Math.Clamp(scalar, 0f, 1f) * 100, MidpointRounding.AwayFromZero);
-    internal static bool IsVirtualCable(MMDevice device) => device.DataFlow == DataFlow.Render &&
-        string.Equals(device.DeviceFriendlyName, "VB-Audio Virtual Cable", StringComparison.OrdinalIgnoreCase);
+    internal static bool IsVirtualCable(MMDevice device) =>
+        device.DataFlow == DataFlow.Render &&
+        StudioRouting.IsVirtualCableDriver(device.DeviceFriendlyName);
     private void QueueVolumeEvent(long generation, AudioVolumeNotificationData data)
     {
         // Core Audio callbacks must not wait on locks, access COM, log, or call

@@ -305,17 +305,21 @@ internal sealed class TrayHost : ApplicationContext
     }
     async void CheckEndpoint()
     {
-        if(checking || closing || wanted == null || !session.Snapshot.IsActive) return;
+        if (checking || closing || wanted == null || !session.Snapshot.IsActive) return;
         checking = true;
         try
         {
             var snapshot = session.Snapshot;
+            if (mixer.DirectMode)
+            {
+                await Mix(mixer.RefreshDirectCapture);
+            }
             var current = mixer.CaptureOutput;
-            if(current != null && snapshot.CaptureEndpointId != current && ReferenceEquals(session.Snapshot.Receiver,snapshot.Receiver) && wanted != null)
-                await Execute(new("endpoint",wanted,Text:"Windows 默认输出已变化，采集和音量键一起切换"));
+            if (current != null && snapshot.CaptureEndpointId != current && ReferenceEquals(session.Snapshot.Receiver, snapshot.Receiver) && wanted != null)
+                await Execute(new("endpoint", wanted, Text: "Windows 默认输出已变化，采集和音量键一起切换"));
         }
-        catch(Exception e) {if(!closing) journal.Add("提醒","无法读取当前输出设备",e.Message);}
-        finally {checking=false;}
+        catch (Exception e) { if (!closing) journal.Add("提醒", "无法读取当前输出设备", e.Message); }
+        finally { checking = false; }
     }
     void CheckRoute()
     {
@@ -476,6 +480,10 @@ internal sealed class TrayHost : ApplicationContext
                 if(recovery) journal.Add("恢复",cmd.Text!);
                 await audio.RecoverIfNeededAsync();
                 await Audio(() => mixer.Connect(trackImmediately: false));
+                if (mixer.DirectMode && !recovery)
+                {
+                    journal.Add("路由", "免虚拟声卡直连模式", "直接采集并静音本地输出，无需虚拟声卡。");
+                }
                 bool captureChanged = settings.CaptureMode != "endpoint" || settings.CaptureEndpoint != mixer.CaptureOutput;
                 settings.CaptureMode="endpoint";
                 settings.CaptureEndpoint=mixer.CaptureOutput;

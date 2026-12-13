@@ -18,6 +18,7 @@ internal record MixRule(string Output,int? Volume,EqProfile Eq)
 }
 internal sealed class StudioSettings
 {
+    public const string DirectCableMode = "direct";
     public string Cable {get;set;}="";
     public string Speaker {get;set;}="";
     public Dictionary<string,MixRule> Apps {get;set;}=new(StringComparer.OrdinalIgnoreCase);
