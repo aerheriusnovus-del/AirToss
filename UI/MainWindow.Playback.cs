@@ -58,29 +58,29 @@ public sealed partial class MainWindow
         largePlayback = large;
         foreach (var card in DetailCards.Children.OfType<Border>())
         {
-            card.Padding = large ? new Thickness(23, 19, 23, 19) : new Thickness(18, 15, 18, 15);
+            card.Padding = large ? new Thickness(20, 18, 20, 18) : new Thickness(18, 16, 18, 16);
         }
         foreach (var heading in new[] { InfoHeading, VolumeHeading, LatencyHeading, VolumeValue })
         {
-            heading.FontSize = large ? 20 : 16;
+            heading.FontSize = large ? 19 : 15;
         }
         foreach (var icon in new[] { InfoGlyph, VolumeGlyph, LatencyGlyph })
         {
-            icon.FontSize = large ? 24 : 19;
+            icon.FontSize = large ? 22 : 18;
         }
-        OutputLabel.FontSize = large ? 15 : 13;
-        VolumeControls.Spacing = LatencyControls.Spacing = large ? 9 : 4;
-        DetailCards.Spacing = large ? 8 : 5;
-        ConnectButton.MinWidth = large ? 84 : 66;
-        ConnectButton.FontSize = large ? 16 : 14;
-        Mute.FontSize = large ? 15 : 13;
-        LatencyNumber.Width = large ? 82 : 69;
+        OutputLabel.FontSize = large ? 14 : 12.5;
+        VolumeControls.Spacing = LatencyControls.Spacing = large ? 9 : 6;
+        DetailCards.Spacing = large ? 11 : 9;
+        ConnectButton.MinWidth = large ? 96 : 84;
+        ConnectButton.FontSize = large ? 15 : 14;
+        Mute.FontSize = large ? 14 : 13;
+        LatencyNumber.Width = large ? 80 : 69;
         foreach (var button in LatencyPresets.Children.OfType<ToggleButton>())
         {
-            button.FontSize = large ? 14 : 12;
-            button.Padding = large ? new Thickness(4, 5, 4, 5) : new Thickness(2);
+            button.FontSize = large ? 13.5 : 12;
+            button.Padding = large ? new Thickness(6, 6, 6, 6) : new Thickness(4, 5, 4, 5);
         }
-        PhotoArea.Height = stackedPlayback == true ? 84 : large ? 240 : 182;
+        PhotoArea.Height = stackedPlayback == true ? 84 : large ? 236 : 182;
         PlayingName.FontSize = large ? 23 : 20;
     }
 
@@ -96,7 +96,8 @@ public sealed partial class MainWindow
                 Tag = value,
                 FontSize = 12,
                 MinWidth = 0,
-                Padding = new Thickness(2, 2, 2, 2),
+                CornerRadius = new CornerRadius(7),
+                Padding = new Thickness(4, 5, 4, 5),
                 HorizontalAlignment = HorizontalAlignment.Stretch
             };
             AutomationProperties.SetName(button, $"{value} ms");
@@ -189,7 +190,7 @@ public sealed partial class MainWindow
         PortraitLayout.ColumnDefinitions[0].Width = stack ? new GridLength(88) : new GridLength(1, GridUnitType.Star);
         PortraitLayout.ColumnDefinitions[1].Width = stack ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
         Grid.SetColumnSpan(PhotoArea, stack ? 1 : 2);
-        PhotoArea.Height = stack ? 84 : largePlayback == true ? 240 : 182;
+        PhotoArea.Height = stack ? 84 : largePlayback == true ? 236 : 182;
         Grid.SetColumn(PortraitCaption, stack ? 1 : 0);
         Grid.SetRow(PortraitCaption, stack ? 0 : 1);
         Grid.SetColumnSpan(PortraitCaption, stack ? 1 : 2);

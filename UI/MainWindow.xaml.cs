@@ -96,6 +96,13 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
     void LoadMainView(string assets)
     {
         InitializeComponent();
+        ExtendsContentIntoTitleBar = true;
+        SetTitleBar(TitleBarDragArea);
+        if (AppWindowTitleBar.IsCustomizationSupported())
+        {
+            AppWindow.TitleBar.ButtonBackgroundColor = Colors.Transparent;
+            AppWindow.TitleBar.ButtonInactiveBackgroundColor = Colors.Transparent;
+        }
         InitializeAppearance(AppearancePage);
         InitializePlayback();
         Brand.Source = new Microsoft.UI.Xaml.Media.Imaging.BitmapImage(new Uri(Path.Combine(assets, "WinPod.png")));
@@ -391,6 +398,14 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             Status.Text = state.Status;
             Light.Fill = new SolidColorBrush(state.Active ? Color.FromArgb(255, 47, 174, 148) : Colors.Gray);
             ConnectButton.Content = state.Active ? "断开" : Selected != null ? "连接" : "选择设备";
+            if (Application.Current.Resources.TryGetValue("AccentButtonStyle", out var accentRes) && accentRes is Style accentStyle)
+            {
+                ConnectButton.Style = state.Active ? null : accentStyle;
+            }
+            string hotkeyText = state.HotkeyReady && state.Hotkey.Length > 0 ? Chord.Label(state.Hotkey) : "";
+            HotkeyBadge.Text = hotkeyText;
+            HotkeyPill.Visibility = hotkeyText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+            DeviceCountBadge.Text = state.Devices.Length > 0 ? $"{state.Devices.Length} 台" : "未发现";
             DeviceConnect.Content = state.Active ? "断开" : "连接";
             DeviceConnect.IsEnabled = state.Active || (Selected != null && Selected.Complete);
             Pair.IsEnabled = !state.Active && Selected != null && Selected.Complete;
@@ -769,6 +784,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             pages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
         }
         RoutingBar.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
+        SettingsBar.Visibility = index == 5 ? Visibility.Visible : Visibility.Collapsed;
         PageTitle.Text = PageNames[index];
         CrumbParent.Visibility = CrumbChevron.Visibility = index == 0 ? Visibility.Collapsed : Visibility.Visible;
         DetailScroll.ChangeView(null, 0, null, true);
@@ -795,6 +811,18 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
 
     void OpenDevicesClick(object sender, RoutedEventArgs e) => Navigation.SelectedIndex = 1;
 
+    void DevicesGridSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (DevicesAddCard == null || DevicesStereoCard == null || e.NewSize.Width < 1) return;
+        bool stack = e.NewSize.Width < 560;
+        Grid.SetRow(DevicesAddCard, 0);
+        Grid.SetColumn(DevicesAddCard, 0);
+        Grid.SetColumnSpan(DevicesAddCard, stack ? 2 : 1);
+        Grid.SetRow(DevicesStereoCard, stack ? 1 : 0);
+        Grid.SetColumn(DevicesStereoCard, stack ? 0 : 1);
+        Grid.SetColumnSpan(DevicesStereoCard, stack ? 2 : 1);
+    }
+
     void WindowSizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (NavSettings == null)
@@ -810,7 +838,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             ShowRecent(panel);
         }
 
-        double nav = compact ? 60 : maximized ? Math.Clamp(width * 0.19, 202, 286) : Math.Clamp(width * 0.175, 156, 210);
+        double nav = compact ? 64 : maximized ? Math.Clamp(width * 0.19, 210, 268) : Math.Clamp(width * 0.18, 178, 224);
         if (Math.Abs(NavWidth.Width.Value - nav) >= 0.5)
         {
             NavWidth.Width = new GridLength(nav);
@@ -820,9 +848,14 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             return;
         }
         compactLayout = compact;
-        foreach (var label in new[] { BrandName, Status, NavPlay, NavDevices, NavLogs, NavRouting, NavAppearance, NavSettings })
+        foreach (var label in new[] { BrandName, BrandTag, Status, NavPlay, NavDevices, NavLogs, NavRouting, NavAppearance, NavSettings })
         {
             label.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
+        }
+        if (StatusCard.Child is StackPanel statusStack)
+        {
+            statusStack.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
+            statusStack.Spacing = compact ? 0 : 9;
         }
         FitContent(DetailScroll.ActualWidth);
     }
@@ -836,8 +869,8 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             return;
         }
         bool narrow = compactLayout == true;
-        double side = Math.Max(narrow ? 14 : 30, (width - 1120) / 2);
-        Layout.Margin = new Thickness(side, narrow ? 14 : 22, side, narrow ? 20 : 28);
+        double side = Math.Max(narrow ? 14 : 28, (width - 1120) / 2);
+        Layout.Margin = new Thickness(side, narrow ? 10 : 14, side, narrow ? 18 : 24);
     }
 
     void ChartSizeChanged(object sender, SizeChangedEventArgs args) => DrawChart();
@@ -852,16 +885,32 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         var samples = panel.Samples.Where(x => x.Time >= DateTime.Now.AddMinutes(-5)).ToArray();
         if (samples.Length == 0)
         {
+            StatLocalValue.Text = StatNetworkValue.Text = StatDropValue.Text = "—";
             Legend.Text = "播放后显示采集与网络反馈趋势。";
             return;
         }
 
         double max = Math.Max(10, samples.Select(s => Math.Max(s.LocalMs ?? 0, s.NetworkMs ?? 0)).Max());
         double width = Math.Max(20, Chart.ActualWidth - 4);
-        double height = 85;
+        double height = 100;
         var start = samples[0].Time;
         double range = Math.Max(1, (samples[^1].Time - start).TotalSeconds);
         double X(DateTime t) => 2 + width * (t - start).TotalSeconds / range;
+
+        var guideBrush = new SolidColorBrush(Color.FromArgb(42, 128, 128, 128));
+        foreach (double y in new[] { height * 0.5, height })
+        {
+            Chart.Children.Add(new Line
+            {
+                X1 = 2,
+                X2 = width + 2,
+                Y1 = y,
+                Y2 = y,
+                Stroke = guideBrush,
+                StrokeThickness = 1,
+                StrokeDashArray = new DoubleCollection { 4, 4 }
+            });
+        }
 
         foreach (var marker in panel.Events.Where(e => e.Kind == "标记" && e.Time >= start && e.Time <= samples[^1].Time))
         {
@@ -892,15 +941,19 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
                     line = new Polyline { Stroke = new SolidColorBrush(color), StrokeThickness = 2 };
                     Chart.Children.Add(line);
                 }
-                line.Points.Add(new Point(X(s.Time), height - Math.Clamp(ms / max, 0, 1) * (height - 3)));
+                line.Points.Add(new Point(X(s.Time), height - Math.Clamp(ms / max, 0, 1) * (height - 4)));
                 previous = s.Time;
             }
         }
 
         Series(s => s.LocalMs, Colors.MediumSeaGreen);
         Series(s => s.NetworkMs, Colors.CornflowerBlue);
-        string F(double? v) => v is { } ms ? $"{ms:F1} ms" : "暂无";
-        Legend.Text = $"绿色  采集到发送 {F(samples[^1].LocalMs)}     蓝色  网络反馈 {F(samples[^1].NetworkMs)}     橙线  卡顿标记\n纵轴 0–{max:F0} ms · {start:HH:mm:ss} 至 {samples[^1].Time:HH:mm:ss}";
+        var latest = samples[^1];
+        string F(double? v) => v is { } ms ? $"{ms:F1} ms" : "—";
+        StatLocalValue.Text = F(latest.LocalMs);
+        StatNetworkValue.Text = F(latest.NetworkMs);
+        StatDropValue.Text = $"{latest.Underruns ?? 0} / {latest.Expired ?? 0}";
+        Legend.Text = $"绿色  采集到发送 {F(latest.LocalMs)}     蓝色  网络反馈 {F(latest.NetworkMs)}     橙线  卡顿标记 · 纵轴 0–{max:F0} ms（{start:HH:mm:ss}–{latest.Time:HH:mm:ss}）";
     }
 
     async void ExportClick(object sender, RoutedEventArgs e)

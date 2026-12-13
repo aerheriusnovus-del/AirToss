@@ -106,7 +106,8 @@ public sealed partial class MainWindow
             Content = label,
             Tag = tag,
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            Padding = new Thickness(3, 4, 3, 4),
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(4, 5, 4, 5),
             MinWidth = 0
         };
         Grid.SetRow(button, row);
@@ -114,6 +115,18 @@ public sealed partial class MainWindow
         button.Click += click;
         grid.Children.Add(button);
         return button;
+    }
+
+    void MixTopSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (MixOutputCard == null || MixLevelCard == null || e.NewSize.Width < 1) return;
+        bool stack = e.NewSize.Width < 580;
+        Grid.SetRow(MixOutputCard, 0);
+        Grid.SetColumn(MixOutputCard, 0);
+        Grid.SetColumnSpan(MixOutputCard, stack ? 2 : 1);
+        Grid.SetRow(MixLevelCard, stack ? 1 : 0);
+        Grid.SetColumn(MixLevelCard, stack ? 0 : 1);
+        Grid.SetColumnSpan(MixLevelCard, stack ? 2 : 1);
     }
 
     void BuildMixControls()
