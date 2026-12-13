@@ -15,7 +15,7 @@ public sealed record Receiver(string Id, string Name, string Address, int Port =
     public long StatusFlags { get; init; }
     public Receiver[] Members { get; init; } = [];
     public byte[] Codecs { get; init; } = [];
-    public bool IsGroup => Members.Length > 0 || Id.StartsWith("stereo:", StringComparison.Ordinal);
+    public bool IsGroup => Members.Length > 0 || Id.StartsWith("stereo:", StringComparison.Ordinal) || Id.StartsWith("pair:", StringComparison.Ordinal);
     public bool IsBusy => IsGroup ? Members.Any(m => m.IsBusy) : (StatusFlags & ReceiverSessionActiveFlag) != 0;
     public bool Complete => !IsGroup || Members.Length == 2;
     public string Detail => IsGroup ? L.Format("HomePod stereo · {0}/2", Members.Length) : Model.Length > 0 ? Model : L.Get("AirFlash receiver");

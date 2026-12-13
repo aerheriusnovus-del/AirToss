@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -25,6 +26,7 @@ public sealed class ReceiverOptions : ObservableObject
     public double? StandbySeconds { get => _StandbySeconds; set => Set(ref _StandbySeconds, value); }
 }
 public sealed record ManualReceiver(string Id, string Name, string Host, int Port);
+public sealed record StereoGroup(string Id, string Name, string PrimaryId, string SecondaryId);
 public sealed class AppSettings : ObservableObject
 {
     public int SchemaVersion { get; set; } = 2;
@@ -48,6 +50,16 @@ public sealed class AppSettings : ObservableObject
     public bool HotkeyToastEnabled { get => _HotkeyToastEnabled; set => Set(ref _HotkeyToastEnabled, value); }
     private bool _AutoGameLatency = false;
     public bool AutoGameLatency { get => _AutoGameLatency; set => Set(ref _AutoGameLatency, value); }
+    private bool _IdleDisconnectEnabled = false;
+    public bool IdleDisconnectEnabled { get => _IdleDisconnectEnabled; set => Set(ref _IdleDisconnectEnabled, value); }
+    private int _IdleDisconnectMinutes = 15;
+    public int IdleDisconnectMinutes { get => _IdleDisconnectMinutes; set => Set(ref _IdleDisconnectMinutes, value); }
+    private bool _IdleDisconnectScheduleOnly = true;
+    public bool IdleDisconnectScheduleOnly { get => _IdleDisconnectScheduleOnly; set => Set(ref _IdleDisconnectScheduleOnly, value); }
+    private string _IdleDisconnectStart = "23:00";
+    public string IdleDisconnectStart { get => _IdleDisconnectStart; set => Set(ref _IdleDisconnectStart, value); }
+    private string _IdleDisconnectEnd = "07:00";
+    public string IdleDisconnectEnd { get => _IdleDisconnectEnd; set => Set(ref _IdleDisconnectEnd, value); }
     // Retired layout preferences always use the compact panel defaults.
     public bool ShowWiderVolume { get => false; set { } }
     public bool ShowStreamingModes { get => true; set { } }
@@ -78,6 +90,7 @@ public sealed class AppSettings : ObservableObject
     public string? LastReceiverModel { get; set; }
     public Dictionary<string, ReceiverOptions> Receivers { get; set; } = new(StringComparer.Ordinal);
     public ObservableCollection<ManualReceiver> ManualReceivers { get; set; } = [];
+    public ObservableCollection<StereoGroup> StereoGroups { get; set; } = [];
     [JsonExtensionData] public Dictionary<string, JsonElement>? Extra { get; set; }
     public ReceiverOptions Options(string id)
     {
@@ -113,7 +126,18 @@ public sealed class AppSettings : ObservableObject
             if (options.StandbySeconds is { } seconds && (!double.IsFinite(seconds) || seconds is < 5 or > 300)) return L.Get("Device standby threshold must be between 5 and 300 seconds.");
         }
         if (ManualReceivers.Any(r => string.IsNullOrWhiteSpace(r.Host) || r.Port is < 1 or > 65535)) return L.Get("Manual receivers require a valid address and port (1–65535).");
+        if (IdleDisconnectMinutes is < 1 or > 240) return "Idle disconnect timeout must be between 1 and 240 minutes.";
+        if (!TryParseClock(IdleDisconnectStart, out _) || !TryParseClock(IdleDisconnectEnd, out _)) return "Select a valid HH:mm time range.";
+        if (StereoGroups.Any(g => string.IsNullOrWhiteSpace(g.PrimaryId) || string.IsNullOrWhiteSpace(g.SecondaryId) || g.PrimaryId == g.SecondaryId)) return "Stereo groups require two distinct speakers.";
         return null;
+    }
+    public static bool TryParseClock(string? text, out TimeOnly time) =>
+        TimeOnly.TryParseExact(text?.Trim(), ["HH:mm", "H:mm"], CultureInfo.InvariantCulture, DateTimeStyles.None, out time);
+    public static bool IsInTimeRange(TimeOnly now, string startText, string endText)
+    {
+        if (!TryParseClock(startText, out var start) || !TryParseClock(endText, out var end)) return false;
+        if (start == end) return true;
+        return start < end ? now >= start && now < end : now >= start || now < end;
     }
     public void CopyFrom(AppSettings source)
     {
@@ -124,6 +148,9 @@ public sealed class AppSettings : ObservableObject
         AutoConnectOnDiscover = source.AutoConnectOnDiscover; ForceReconnect = source.ForceReconnect;
         MaxReconnectAttempts = source.MaxReconnectAttempts; AvoidBusySpeaker = source.AvoidBusySpeaker;
         HotkeyToastEnabled = source.HotkeyToastEnabled; AutoGameLatency = source.AutoGameLatency;
+        IdleDisconnectEnabled = source.IdleDisconnectEnabled; IdleDisconnectMinutes = source.IdleDisconnectMinutes;
+        IdleDisconnectScheduleOnly = source.IdleDisconnectScheduleOnly;
+        IdleDisconnectStart = source.IdleDisconnectStart; IdleDisconnectEnd = source.IdleDisconnectEnd;
         UiLanguage = source.UiLanguage; Theme = source.Theme;
         StreamSampleRate = source.StreamSampleRate;
         LatencyMode = source.LatencyMode; CustomBufferMs = source.CustomBufferMs;
@@ -140,6 +167,13 @@ public sealed class AppSettings : ObservableObject
             var receiver = source.ManualReceivers[i];
             var index = ManualReceivers.IndexOf(receiver);
             if (index < 0) ManualReceivers.Insert(i, receiver); else if (index != i) ManualReceivers.Move(index, i);
+        }
+        foreach (var group in StereoGroups.Where(g => !source.StereoGroups.Contains(g)).ToArray()) StereoGroups.Remove(group);
+        for (var i = 0; i < source.StereoGroups.Count; i++)
+        {
+            var group = source.StereoGroups[i];
+            var index = StereoGroups.IndexOf(group);
+            if (index < 0) StereoGroups.Insert(i, group); else if (index != i) StereoGroups.Move(index, i);
         }
     }
     public AppSettings Clone() => JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(this, JsonOptions), JsonOptions)!;

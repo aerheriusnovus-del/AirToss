@@ -139,10 +139,12 @@
           <ComboBox x:Name="Speakers" Grid.Column="1" HorizontalAlignment="Stretch" DisplayMemberPath="Name" PlaceholderText="正在寻找局域网音箱…" AutomationProperties.Name="选择局域网音箱" SelectionChanged="SelectionChanged"/>
         </Grid>
         <TextBlock x:Name="DeviceNote" Style="{StaticResource Subtle}"/>
+        <TextBlock x:Name="StereoMembersNote" Style="{StaticResource Subtle}" Visibility="Collapsed"/>
         <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
           <Button Content="连接" Click="ConnectClick" x:Name="DeviceConnect" Style="{StaticResource AccentButtonStyle}"/>
           <Button Content="配对…" Click="PairClick" x:Name="Pair"/>
           <Button Content="移除" Click="ForgetClick" x:Name="Forget" Visibility="Collapsed" AutomationProperties.Name="移除手动设备"/>
+          <Button Content="解散立体声对" Click="RemoveStereoClick" x:Name="RemoveStereo" Visibility="Collapsed" AutomationProperties.Name="解散立体声对"/>
         </StackPanel>
       </StackPanel>
     </Border>
@@ -159,6 +161,21 @@
           <TextBlock Text="使用音箱的 IPv4 地址和端口。" Style="{StaticResource Subtle}"/>
         </StackPanel>
         <Button Grid.Column="2" Content="添加…" Click="AddSpeaker"/>
+      </Grid>
+    </Border>
+    <Border Style="{StaticResource Card}">
+      <Grid ColumnSpacing="12">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <FontIcon Glyph="&#xE7F6;" FontSize="19" Width="24" IsTextScaleFactorEnabled="False" VerticalAlignment="Center"/>
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+          <TextBlock Text="多台 HomePod 立体声对" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
+          <TextBlock Text="Apple 家庭已配对的立体声组合会自动合并展示；也可手动组合任意两台局域网音箱。" Style="{StaticResource Subtle}"/>
+        </StackPanel>
+        <Button Grid.Column="2" Content="组合…" Click="CreateStereoPair"/>
       </Grid>
     </Border>
   </StackPanel>
@@ -451,6 +468,66 @@
         </StackPanel>
         <ToggleSwitch Grid.Column="2" x:Name="AutoGameLatency" MinWidth="0" AutomationProperties.Name="全屏游戏自动低延迟"/>
       </Grid>
+    </Border>
+  </StackPanel>
+  <StackPanel Spacing="4">
+    <TextBlock Text="启动与定时断开" Style="{ThemeResource BodyStrongTextBlockStyle}" Margin="0,6,0,2"/>
+    <Border Style="{StaticResource Card}">
+      <Grid ColumnSpacing="12">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <FontIcon Glyph="&#xE7E8;" FontSize="19" Width="24" IsTextScaleFactorEnabled="False" VerticalAlignment="Center"/>
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+          <TextBlock Text="开机静默自启" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
+          <TextBlock Text="登录 Windows 时在托盘后台启动，不弹出主窗口。" Style="{StaticResource Subtle}"/>
+        </StackPanel>
+        <ToggleSwitch Grid.Column="2" x:Name="StartAtLogin" MinWidth="0" AutomationProperties.Name="开机静默自启"/>
+      </Grid>
+    </Border>
+    <Border Style="{StaticResource Card}">
+      <Grid ColumnSpacing="12">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <FontIcon Glyph="&#xE838;" FontSize="19" Width="24" IsTextScaleFactorEnabled="False" VerticalAlignment="Center"/>
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+          <TextBlock Text="启动后自动连回" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
+          <TextBlock Text="找到上次使用的音箱后静默连接（若被占用会自动避让）。" Style="{StaticResource Subtle}"/>
+        </StackPanel>
+        <ToggleSwitch Grid.Column="2" x:Name="AutoConnect" MinWidth="0" AutomationProperties.Name="启动后自动连回"/>
+      </Grid>
+    </Border>
+    <Border Style="{StaticResource Card}">
+      <StackPanel Spacing="12">
+        <Grid ColumnSpacing="12">
+          <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+          </Grid.ColumnDefinitions>
+          <FontIcon Glyph="&#xE708;" FontSize="19" Width="24" IsTextScaleFactorEnabled="False" VerticalAlignment="Center"/>
+          <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+            <TextBlock Text="定时静音自动断开" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
+            <TextBlock Text="无声音达到设定时长后自动断开连接，可限定自定义时间段。" Style="{StaticResource Subtle}"/>
+          </StackPanel>
+          <ToggleSwitch Grid.Column="2" x:Name="IdleDisconnect" MinWidth="0" Toggled="IdleOptionsChanged" AutomationProperties.Name="定时静音自动断开"/>
+        </Grid>
+        <StackPanel x:Name="IdleDetailPanel" Spacing="10" Visibility="Collapsed">
+          <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+          <NumberBox x:Name="IdleMinutes" Header="连续静音多久后断开（分钟）" Minimum="1" Maximum="240" Value="15" SpinButtonPlacementMode="Compact" Width="220" HorizontalAlignment="Left" AutomationProperties.Name="连续静音断开分钟数"/>
+          <ToggleSwitch x:Name="IdleScheduleOnly" Header="仅在指定时间段内生效（关闭则全天生效）" Toggled="IdleOptionsChanged" AutomationProperties.Name="仅在指定时间段内自动断开"/>
+          <StackPanel x:Name="IdleRangePanel" Orientation="Horizontal" Spacing="12">
+            <TimePicker x:Name="IdleStartTime" Header="开始时间" ClockIdentifier="24HourClock" TimeChanged="IdleTimeChanged" AutomationProperties.Name="自动断开开始时间"/>
+            <TimePicker x:Name="IdleEndTime" Header="结束时间" ClockIdentifier="24HourClock" TimeChanged="IdleTimeChanged" AutomationProperties.Name="自动断开结束时间"/>
+          </StackPanel>
+          <TextBlock x:Name="IdleRangeHint" Style="{StaticResource Subtle}"/>
+        </StackPanel>
+      </StackPanel>
     </Border>
   </StackPanel>
   <Button Content="保存播放设置" Click="SaveOptions" Style="{StaticResource AccentButtonStyle}"/>

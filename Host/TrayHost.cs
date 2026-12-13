@@ -39,7 +39,7 @@ internal sealed class TrayHost : ApplicationContext
     string? wanted, source, pinName, lastOwnReceiverId, busyDeviceId, busyDeviceName;
     string? preGameReceiverId, preGameRecMode;
     int? preGameRecMs, preGameTargetLatency;
-    bool preGameHadRecEntry, connectAnimPhase, checkingGame;
+    bool preGameHadRecEntry, connectAnimPhase, checkingGame, startupAutoConnectPending, idleDisconnecting;
     DateTime lastOwnDisconnectUtc, lastHotkeyUtc;
     TaskCompletionSource<string?>? pendingPin;
     Process? ui;
@@ -125,7 +125,10 @@ internal sealed class TrayHost : ApplicationContext
         if(mixer.LoadWarning is {} msg)journal.Add("提醒","混音配置已恢复",msg);
         if (store.LoadWarning is { } warning) journal.Add("提醒","已加载默认设置",warning);
         engineFactory.WarmUp();
+        startupAutoConnectPending = settings.AutoConnectOnDiscover;
+        if (settings.StartAtLogin) ApplyStartAtLogin(true);
         discovery.Start();
+        if (startupAutoConnectPending) Post(TryStartupAutoConnect);
         if (!silent) OpenWindow();
     }
 
@@ -152,21 +155,64 @@ internal sealed class TrayHost : ApplicationContext
             if (command.Action == "toggle" && Devices().Count == 0) OpenWindow();
         }
     }
-    List<Receiver> Devices() => found.Concat(settings.ManualReceivers.Select(m=>new Receiver(m.Id,m.Name,m.Host,m.Port){IsManual=true}))
-        .DistinctBy(r=>r.Id).OrderBy(r=>r.Name).ToList();
+    List<Receiver> Devices()
+    {
+        var physical = found.Concat(settings.ManualReceivers.Select(m => new Receiver(m.Id, m.Name, m.Host, m.Port) { IsManual = true }))
+            .DistinctBy(r => r.Id)
+            .ToList();
+        var result = new List<Receiver>(physical);
+        foreach (var group in settings.StereoGroups)
+        {
+            var primary = physical.FirstOrDefault(r => !r.IsGroup && r.Id == group.PrimaryId);
+            var secondary = physical.FirstOrDefault(r => !r.IsGroup && r.Id == group.SecondaryId);
+            var members = new List<Receiver>(2);
+            if (primary != null) members.Add(primary with { IsLeader = true });
+            if (secondary != null) members.Add(secondary with { IsLeader = false });
+            var lead = primary ?? secondary;
+            result.Add(new Receiver(group.Id, group.Name, lead?.Address ?? "", lead?.Port ?? 7000)
+            {
+                StereoId = group.Id,
+                GroupName = group.Name,
+                Model = lead?.Model ?? "",
+                Members = members.ToArray()
+            });
+        }
+        return result.OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+    }
+    void TryStartupAutoConnect()
+    {
+        if (!startupAutoConnectPending || closing || session.Snapshot.IsActive || wanted != null) return;
+        var all = Devices();
+        var target = all.FirstOrDefault(r => r.Id == settings.LastReceiverId && r.Complete)
+            ?? (settings.LastReceiverId == null && all.Count == 1 && all[0].Complete ? all[0] : null);
+        if (target == null) return;
+        startupAutoConnectPending = false;
+        if (settings.AvoidBusySpeaker && target.IsBusy)
+        {
+            journal.Add("避让", $"{target.Name} 正在被其他设备使用", "开机自动连回已避让。");
+            return;
+        }
+        journal.Add("自动", $"正在自动连回 {target.Name}");
+        Run(new("connect", target.Id));
+    }
     void Catalog(IReadOnlyList<Receiver> list)
     {
-        if (found.Select(r=>(r.Id,r.TransportKey,r.Name,r.Model,r.IsBusy)).SequenceEqual(list.Select(r=>(r.Id,r.TransportKey,r.Name,r.Model,r.IsBusy)))) return;
-        found = list; revision++;
-        if (list.FirstOrDefault(r=>r.Id==settings.LastReceiverId) is {} last && RememberReceiver(last))
+        bool sameCatalog = found.Select(r=>(r.Id,r.TransportKey,r.Name,r.Model,r.IsBusy)).SequenceEqual(list.Select(r=>(r.Id,r.TransportKey,r.Name,r.Model,r.IsBusy)));
+        if (sameCatalog && !startupAutoConnectPending) return;
+        if (!sameCatalog)
         {
-            try { PersistSettings(); }
-            catch (Exception e) when(e is IOException or UnauthorizedAccessException)
-            { journal.Add("提醒","暂时无法保存音箱的展示信息",e.Message); }
+            found = list; revision++;
+            if (list.FirstOrDefault(r=>r.Id==settings.LastReceiverId) is {} last && RememberReceiver(last))
+            {
+                try { PersistSettings(); }
+                catch (Exception e) when(e is IOException or UnauthorizedAccessException)
+                { journal.Add("提醒","暂时无法保存音箱的展示信息",e.Message); }
+            }
+            if(wanted != null && settings.ForceReconnect && list.FirstOrDefault(r=>r.Id==wanted && r.Complete) is { } match &&
+                session.Snapshot.Receiver is { } previous && match.TransportKey != previous.TransportKey)
+                Run(new("recover",match.Id,Text:"设备公布了新的局域网地址"));
         }
-        if(wanted != null && settings.ForceReconnect && list.FirstOrDefault(r=>r.Id==wanted && r.Complete) is { } match &&
-            session.Snapshot.Receiver is { } previous && match.TransportKey != previous.TransportKey)
-            Run(new("recover",match.Id,Text:"设备公布了新的局域网地址"));
+        TryStartupAutoConnect();
     }
     async void Observe(SessionSnapshot state)
     {
@@ -220,6 +266,32 @@ internal sealed class TrayHost : ApplicationContext
             }
             gameWatch.Enabled = settings.AutoGameLatency && state.IsActive;
             endpointCheck.Enabled = state.IsActive;
+            if (settings.IdleDisconnectEnabled && !idleDisconnecting && state.State is PlaybackState.Streaming or PlaybackState.Standby && state.Metrics?.SilenceSeconds is { } silenceSec)
+            {
+                if (silenceSec >= settings.IdleDisconnectMinutes * 60.0 &&
+                    (!settings.IdleDisconnectScheduleOnly || AppSettings.IsInTimeRange(TimeOnly.FromDateTime(DateTime.Now), settings.IdleDisconnectStart, settings.IdleDisconnectEnd)))
+                {
+                    idleDisconnecting = true;
+                    int minutes = settings.IdleDisconnectMinutes;
+                    string detail = settings.IdleDisconnectScheduleOnly
+                        ? $"生效时段 {settings.IdleDisconnectStart}–{settings.IdleDisconnectEnd}"
+                        : "全天候生效";
+                    Post(async () =>
+                    {
+                        try
+                        {
+                            if (closing || !session.Snapshot.IsActive) return;
+                            await Execute(new("stop"));
+                            journal.Add("定时", $"静音满 {minutes} 分钟，已自动断开", detail);
+                            NotifyHotkey($"静音满 {minutes} 分钟，已自动断开");
+                        }
+                        finally
+                        {
+                            idleDisconnecting = false;
+                        }
+                    });
+                }
+            }
             revision++;
             await sync.UpdateAsync(state,true,state.CaptureEndpointId,true);
         }
@@ -263,14 +335,25 @@ internal sealed class TrayHost : ApplicationContext
     {
         var s = session.Snapshot;
         var id = s.Receiver?.Id;
-        var devices=Devices().Select(r=>new Device(r.Id,r.Name,settings.Latency(r.Id),r.Model.Length==0 && r.Id==settings.LastReceiverId?settings.LastReceiverModel??"":r.Model, r.IsBusy && !(s.IsActive && s.Receiver?.Id == r.Id))).ToArray();
+        var devices=Devices().Select(r=>new Device(
+            r.Id,
+            r.Name,
+            settings.Latency(r.Id),
+            r.Model.Length==0 && r.Id==settings.LastReceiverId ? settings.LastReceiverModel??"" : r.Model,
+            r.IsBusy && !(s.IsActive && s.Receiver?.Id == r.Id),
+            r.IsGroup,
+            r.Id.StartsWith("pair:", StringComparison.Ordinal),
+            r.Complete,
+            r.IsGroup ? r.Members.Select(m => $"{m.Name} ({m.Address})").ToArray() : null)).ToArray();
         var last=settings.LastReceiverId is {} lastId && settings.LastReceiverName is {} name
             ? new Device(lastId,name,settings.Latency(lastId),settings.LastReceiverModel??"") : null;
         return new(Journal.Label(s.State),s.IsActive,id,settings.LastReceiverId,devices,
             settings.Latency(id ?? settings.LastReceiverId ?? ""),id == null ? null : sync.WindowsTarget(id),
             id != null && sync.CanToggleMute(id),hotkey,hotkeyReady,settings.ForceReconnect,settings.StandbyEnabled,
             settings.StreamSampleRate,pinName,details ? journal.Events() : journal.Latest(),details ? journal.Samples() : [],revision+journal.Revision,windowHotkey,windowHotkeyReady,last,
-            settings.HotkeyToastEnabled,settings.AvoidBusySpeaker,settings.AutoGameLatency,busyDeviceId,busyDeviceName);
+            settings.HotkeyToastEnabled,settings.AvoidBusySpeaker,settings.AutoGameLatency,busyDeviceId,busyDeviceName,
+            settings.StartAtLogin,settings.AutoConnectOnDiscover,settings.IdleDisconnectEnabled,settings.IdleDisconnectMinutes,
+            settings.IdleDisconnectScheduleOnly,settings.IdleDisconnectStart,settings.IdleDisconnectEnd);
     }
     readonly SemaphoreSlim mixerGate=new(1);
     Task<StudioView>? studioRead;
@@ -317,6 +400,7 @@ internal sealed class TrayHost : ApplicationContext
         {
             case "toggle" when state.IsActive || wanted != null && state.State == PlaybackState.Connecting:
             case "stop":
+                startupAutoConnectPending = false;
                 bool wasHotkeyDisconnect = cmd.Action == "toggle" && (DateTime.UtcNow - lastHotkeyUtc).TotalSeconds < 2;
                 string? disconnectedName = state.Receiver?.Name;
                 if (state.Receiver is { } stoppedReceiver)
@@ -340,6 +424,7 @@ internal sealed class TrayHost : ApplicationContext
                 busyDeviceId = busyDeviceName = null;
                 break;
             case "connect": case "toggle": case "pair": case "recover": case "endpoint":
+                startupAutoConnectPending = false;
                 bool recovery = cmd.Action is "recover" or "endpoint";
                 if(recovery && (wanted != cmd.Id || cmd.Action == "recover" && !settings.ForceReconnect)) return;
                 var devices = Devices();
@@ -415,6 +500,43 @@ internal sealed class TrayHost : ApplicationContext
                 PersistSettings();
                 if(session.Snapshot.IsActive) await session.UpdateSettingsAsync(settings);
                 break;
+            case "automation":
+                var auto = JsonSerializer.Deserialize<AutomationPayload>(cmd.Text ?? "") ?? throw new ArgumentException("缺少自动化设置。");
+                if (auto.IdleDisconnectMinutes is < 1 or > 240) throw new ArgumentException("静音自动断开时长范围为 1–240 分钟。");
+                if (!AppSettings.TryParseClock(auto.IdleStart, out var startT) || !AppSettings.TryParseClock(auto.IdleEnd, out var endT))
+                    throw new ArgumentException("请输入有效的时间段（HH:mm）。");
+                settings.StartAtLogin = auto.StartAtLogin;
+                settings.AutoConnectOnDiscover = auto.AutoConnect;
+                settings.IdleDisconnectEnabled = auto.IdleDisconnect;
+                settings.IdleDisconnectMinutes = auto.IdleDisconnectMinutes;
+                settings.IdleDisconnectScheduleOnly = auto.IdleScheduleOnly;
+                settings.IdleDisconnectStart = startT.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+                settings.IdleDisconnectEnd = endT.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
+                ApplyStartAtLogin(settings.StartAtLogin);
+                PersistSettings();
+                break;
+            case "stereo-add":
+                var pair = JsonSerializer.Deserialize<StereoPairPayload>(cmd.Text ?? "") ?? throw new ArgumentException("缺少立体声配置。");
+                if (string.IsNullOrWhiteSpace(pair.PrimaryId) || string.IsNullOrWhiteSpace(pair.SecondaryId) || pair.PrimaryId == pair.SecondaryId)
+                    throw new ArgumentException("请选择两台不同的独立音箱。");
+                var standalone = Devices().Where(r => !r.IsGroup).ToArray();
+                var p1 = standalone.FirstOrDefault(r => r.Id == pair.PrimaryId) ?? throw new ArgumentException("未找到主音箱，请刷新设备列表。");
+                var p2 = standalone.FirstOrDefault(r => r.Id == pair.SecondaryId) ?? throw new ArgumentException("未找到副音箱，请刷新设备列表。");
+                bool pairExists = settings.StereoGroups.Any(g =>
+                    (g.PrimaryId == p1.Id && g.SecondaryId == p2.Id) ||
+                    (g.PrimaryId == p2.Id && g.SecondaryId == p1.Id));
+                if (pairExists) throw new ArgumentException("这两台音箱已经组合成立体声对了。");
+                string pairLabel = string.IsNullOrWhiteSpace(pair.Name) ? $"{p1.Name} + {p2.Name}" : pair.Name.Trim();
+                settings.StereoGroups.Add(new($"pair:{Guid.NewGuid():N}", pairLabel, p1.Id, p2.Id));
+                PersistSettings();
+                journal.Add("设备", $"已组合立体声对：{pairLabel}", $"{p1.Name} · {p2.Name}");
+                break;
+            case "stereo-remove":
+                var group = settings.StereoGroups.FirstOrDefault(g => g.Id == cmd.Id) ?? throw new ArgumentException("未找到对应的自定义立体声对。");
+                settings.StereoGroups.Remove(group);
+                PersistSettings();
+                journal.Add("设备", $"已解散立体声对：{group.Name}");
+                break;
             case "route-options":
                 await Audio(()=>mixer.Configure(cmd.Id??"",cmd.Text??""));break;
             case "app-rule":
@@ -469,6 +591,28 @@ internal sealed class TrayHost : ApplicationContext
     {
         try { await Audio(mixer.Track); }
         catch (Exception e) { Post(() => journal.Add("提醒", "程序音频路由需要检查", e.Message)); }
+    }
+
+    void ApplyStartAtLogin(bool enabled)
+    {
+        if (!string.IsNullOrEmpty(Environment.GetEnvironmentVariable("WINPOD_TEST_INSTANCE"))) return;
+        try
+        {
+            using var key = Microsoft.Win32.Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", writable: true);
+            if (key == null) return;
+            if (enabled && Environment.ProcessPath is { Length: > 0 } exePath)
+            {
+                key.SetValue("WinPod", $"\"{exePath}\" --tray");
+            }
+            else if (!enabled)
+            {
+                key.DeleteValue("WinPod", throwOnMissingValue: false);
+            }
+        }
+        catch (Exception e) when (e is UnauthorizedAccessException or System.Security.SecurityException or IOException)
+        {
+            journal.Add("提醒", "无法写入开机自启配置", e.Message);
+        }
     }
 
     void NotifyHotkey(string text, ToolTipIcon icon = ToolTipIcon.Info)

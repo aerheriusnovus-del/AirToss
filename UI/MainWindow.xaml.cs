@@ -355,7 +355,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         {
             var prev = panel;
             panel = state;
-            var key = string.Join("|", state.Devices.Select(d => $"{d.Id}={d.Name}={d.Model}={d.Latency}={d.Busy}"));
+            var key = string.Join("|", state.Devices.Select(d => $"{d.Id}={d.Name}={d.Model}={d.Latency}={d.Busy}={d.IsStereo}={d.IsCustomStereo}={d.Complete}={d.Members?.Length ?? 0}"));
             if (speakerKey != key || prev?.Current != state.Current)
             {
                 var selected = Selected?.Id;
@@ -372,17 +372,30 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
                 ? "音箱已连接。断开后可以切换播放设备。"
                 : state.Devices.Length == 0
                     ? "请确认音箱与电脑位于同一局域网，也可以手动添加地址。"
-                    : Selected is { Busy: true }
-                        ? $"{Selected.Name} 当前正被其他设备占用，点击连接时将先询问是否接管。"
-                        : $"发现 {state.Devices.Length} 台设备，选定后即可连接。";
+                    : Selected is { IsStereo: true, Complete: false }
+                        ? $"{Selected.Name} 当前只有 {Selected.Members?.Length ?? 0}/2 台成员在线，需两台都在线才可连接。"
+                        : Selected is { Busy: true }
+                            ? $"{Selected.Name} 当前正被其他设备占用，点击连接时将先询问是否接管。"
+                            : $"发现 {state.Devices.Length} 台设备，选定后即可连接。";
+            if (Selected is { IsStereo: true } stereo)
+            {
+                string memberText = stereo.Members is { Length: > 0 } ? string.Join(" / ", stereo.Members) : "暂无在线成员";
+                StereoMembersNote.Text = $"立体声成员（{stereo.Members?.Length ?? 0}/2 在线）：{memberText}";
+                StereoMembersNote.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                StereoMembersNote.Visibility = Visibility.Collapsed;
+            }
 
             Status.Text = state.Status;
             Light.Fill = new SolidColorBrush(state.Active ? Color.FromArgb(255, 47, 174, 148) : Colors.Gray);
             ConnectButton.Content = state.Active ? "断开" : Selected != null ? "连接" : "选择设备";
             DeviceConnect.Content = state.Active ? "断开" : "连接";
-            DeviceConnect.IsEnabled = state.Active || Selected != null;
-            Pair.IsEnabled = !state.Active && Selected != null;
+            DeviceConnect.IsEnabled = state.Active || (Selected != null && Selected.Complete);
+            Pair.IsEnabled = !state.Active && Selected != null && Selected.Complete;
             Forget.Visibility = Selected?.Id.StartsWith("manual:") == true && !state.Active ? Visibility.Visible : Visibility.Collapsed;
+            RemoveStereo.Visibility = Selected?.IsCustomStereo == true && !state.Active ? Visibility.Visible : Visibility.Collapsed;
 
             Volume.IsEnabled = state.Volume.HasValue;
             if (!volumeSending && !pendingVolume.HasValue && state.Volume.HasValue)
@@ -399,7 +412,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             Mark.IsEnabled = LogMark.IsEnabled = state.Active;
             SyncLatency();
 
-            var optionState = $"{state.Hotkey}/{state.WindowHotkey}/{state.HotkeyReady}/{state.WindowHotkeyReady}/{state.Reconnect}/{state.Standby}/{state.Rate}/{state.HotkeyToast}/{state.AvoidBusy}/{state.AutoGameLatency}";
+            var optionState = $"{state.Hotkey}/{state.WindowHotkey}/{state.HotkeyReady}/{state.WindowHotkeyReady}/{state.Reconnect}/{state.Standby}/{state.Rate}/{state.HotkeyToast}/{state.AvoidBusy}/{state.AutoGameLatency}/{state.StartAtLogin}/{state.AutoConnect}/{state.IdleDisconnect}/{state.IdleDisconnectMinutes}/{state.IdleScheduleOnly}/{state.IdleStart}/{state.IdleEnd}";
             if (optionState != optionsKey)
             {
                 optionsKey = optionState;
@@ -409,6 +422,14 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
                 HotkeyToast.IsOn = state.HotkeyToast;
                 AvoidBusy.IsOn = state.AvoidBusy;
                 AutoGameLatency.IsOn = state.AutoGameLatency;
+                StartAtLogin.IsOn = state.StartAtLogin;
+                AutoConnect.IsOn = state.AutoConnect;
+                IdleDisconnect.IsOn = state.IdleDisconnect;
+                IdleMinutes.Value = state.IdleDisconnectMinutes;
+                IdleScheduleOnly.IsOn = state.IdleScheduleOnly;
+                if (TimeSpan.TryParse(state.IdleStart, out var startSpan)) IdleStartTime.Time = startSpan;
+                if (TimeSpan.TryParse(state.IdleEnd, out var endSpan)) IdleEndTime.Time = endSpan;
+                SyncIdleScheduleUi();
                 Rate.SelectedIndex = state.Rate == "48000" ? 1 : 0;
                 if (!state.HotkeyReady)
                 {
@@ -464,6 +485,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
 
     async void PairClick(object sender, RoutedEventArgs e) => await Act(new Command("pair", Selected?.Id));
     async void ForgetClick(object sender, RoutedEventArgs e) => await Act(new Command("forget", Selected?.Id));
+    async void RemoveStereoClick(object sender, RoutedEventArgs e) => await Act(new Command("stereo-remove", Selected?.Id));
     async void MuteClick(object sender, RoutedEventArgs e) => await Act(new Command("mute"));
     async void MarkClick(object sender, RoutedEventArgs e) => await Act(new Command("mark"));
 
@@ -497,6 +519,31 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         }
     }
 
+    void IdleOptionsChanged(object sender, RoutedEventArgs e)
+    {
+        if (!rendering) SyncIdleScheduleUi();
+    }
+
+    void IdleTimeChanged(object sender, TimePickerValueChangedEventArgs e)
+    {
+        if (!rendering) SyncIdleScheduleUi();
+    }
+
+    void SyncIdleScheduleUi()
+    {
+        IdleDetailPanel.Visibility = IdleDisconnect.IsOn ? Visibility.Visible : Visibility.Collapsed;
+        IdleRangePanel.Visibility = IdleScheduleOnly.IsOn ? Visibility.Visible : Visibility.Collapsed;
+        var s = IdleStartTime.Time;
+        var e = IdleEndTime.Time;
+        IdleRangeHint.Text = !IdleScheduleOnly.IsOn
+            ? "全天候生效：连续静音超时即自动断开。"
+            : s == e
+                ? "开始与结束时间相同，相当于全天 24 小时生效。"
+                : s > e
+                    ? $"跨午夜生效：每天 {s:hh\\:mm} 至次日 {e:hh\\:mm}。"
+                    : $"每日 {s:hh\\:mm} 至 {e:hh\\:mm} 生效。";
+    }
+
     async void SaveOptions(object sender, RoutedEventArgs e)
     {
         int flags = 256
@@ -505,7 +552,57 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             | (HotkeyToast.IsOn == true ? 4 : 0)
             | (AvoidBusy.IsOn == true ? 8 : 0)
             | (AutoGameLatency.IsOn == true ? 16 : 0);
-        await Act(new Command("options", Value: flags, Text: Rate.SelectedIndex == 1 ? "48000" : "44100"));
+        if (!await Act(new Command("options", Value: flags, Text: Rate.SelectedIndex == 1 ? "48000" : "44100"), false))
+        {
+            return;
+        }
+        int minutes = double.IsFinite(IdleMinutes.Value) ? Math.Clamp((int)Math.Round(IdleMinutes.Value), 1, 240) : 15;
+        var payload = new AutomationPayload(
+            StartAtLogin.IsOn,
+            AutoConnect.IsOn,
+            IdleDisconnect.IsOn,
+            minutes,
+            IdleScheduleOnly.IsOn,
+            $"{IdleStartTime.Time:hh\\:mm}",
+            $"{IdleEndTime.Time:hh\\:mm}");
+        await Act(new Command("automation", Text: JsonSerializer.Serialize(payload)));
+    }
+
+    async void CreateStereoPair(object sender, RoutedEventArgs e)
+    {
+        var standalone = panel?.Devices.Where(d => !d.IsStereo).ToArray() ?? [];
+        if (standalone.Length < 2)
+        {
+            ShowError("当前局域网内不足两台独立音箱，请先确认两台音箱均在线或手动添加。");
+            return;
+        }
+        var name = new TextBox { Header = "立体声对名称", PlaceholderText = "如：书桌立体声", Text = $"{standalone[0].Name} + {standalone[1].Name}" };
+        var primary = new ComboBox { Header = "主音箱（负责音量同步）", ItemsSource = standalone, DisplayMemberPath = "Name", HorizontalAlignment = HorizontalAlignment.Stretch, SelectedIndex = 0 };
+        var secondary = new ComboBox { Header = "副音箱", ItemsSource = standalone, DisplayMemberPath = "Name", HorizontalAlignment = HorizontalAlignment.Stretch, SelectedIndex = 1 };
+        var stack = new StackPanel { Spacing = 8 };
+        stack.Children.Add(name);
+        stack.Children.Add(primary);
+        stack.Children.Add(secondary);
+
+        var dialog = new ContentDialog
+        {
+            Title = "组合多台 HomePod 立体声对",
+            Content = stack,
+            PrimaryButtonText = "创建",
+            CloseButtonText = "取消",
+            XamlRoot = Root.XamlRoot,
+            RequestedTheme = Root.RequestedTheme
+        };
+        if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+        {
+            if (primary.SelectedItem is not Device left || secondary.SelectedItem is not Device right || left.Id == right.Id)
+            {
+                ShowError("请选择两台不同的独立音箱来组成立体声对。");
+                return;
+            }
+            var payload = new StereoPairPayload(name.Text.Trim(), left.Id, right.Id);
+            await Act(new Command("stereo-add", Text: JsonSerializer.Serialize(payload)));
+        }
     }
 
     async void AddSpeaker(object sender, RoutedEventArgs e)

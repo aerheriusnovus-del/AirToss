@@ -8,7 +8,25 @@ using System.Text.Json;
 namespace WinPod;
 
 internal record Command(string Action, string? Id = null, int Value = 0, string? Text = null);
-internal record Device(string Id, string Name, int Latency, string Model = "", bool Busy = false);
+internal record Device(
+    string Id,
+    string Name,
+    int Latency,
+    string Model = "",
+    bool Busy = false,
+    bool IsStereo = false,
+    bool IsCustomStereo = false,
+    bool Complete = true,
+    string[]? Members = null);
+internal record AutomationPayload(
+    bool StartAtLogin,
+    bool AutoConnect,
+    bool IdleDisconnect,
+    int IdleDisconnectMinutes,
+    bool IdleScheduleOnly,
+    string IdleStart,
+    string IdleEnd);
+internal record StereoPairPayload(string Name, string PrimaryId, string SecondaryId);
 internal record Entry(DateTime Time, string Kind, string Summary, string Details);
 internal record Sample(DateTime Time, double? LocalMs, double? NetworkMs, long? Underruns, long? Expired);
 
@@ -37,7 +55,14 @@ internal record Panel(
     bool AvoidBusy = true,
     bool AutoGameLatency = false,
     string? BusyDeviceId = null,
-    string? BusyDeviceName = null);
+    string? BusyDeviceName = null,
+    bool StartAtLogin = false,
+    bool AutoConnect = false,
+    bool IdleDisconnect = false,
+    int IdleDisconnectMinutes = 15,
+    bool IdleScheduleOnly = true,
+    string IdleStart = "23:00",
+    string IdleEnd = "07:00");
 
 internal record Reply(string? Error = null, Panel? State = null, StudioView? Studio = null);
 
