@@ -1,6 +1,7 @@
 const statusPill = document.getElementById("statusPill");
 const deviceLine = document.getElementById("deviceLine");
 const effectiveDelay = document.getElementById("effectiveDelay");
+const pageStatusLine = document.getElementById("pageStatusLine");
 const drmWarn = document.getElementById("drmWarn");
 const enabledToggle = document.getElementById("enabledToggle");
 const autoFollowToggle = document.getElementById("autoFollowToggle");
@@ -24,7 +25,7 @@ function send(message) {
 function render(resp) {
   if (!resp) return;
   state = resp;
-  const { prefs, winpod, delayMs, drmBlocked } = resp;
+  const { prefs, winpod, delayMs, drmBlocked, pageConnected, mediaCount, activeCount, framesDrawn, kind } = resp;
 
   if (winpod.online && winpod.active) {
     statusPill.textContent = "已连接";
@@ -44,6 +45,19 @@ function render(resp) {
   effectiveDelay.textContent = `${delayMs} ms`;
   drmWarn.style.display = drmBlocked ? "block" : "none";
 
+  const kindLabel = kind === "canvas" ? "B 站画布播放器" : "HTML5 视频";
+  if (!pageConnected) {
+    pageStatusLine.textContent = "页面状态：尚未挂接当前标签页（重载扩展后请按 F5 刷新视频页）";
+  } else if (!mediaCount) {
+    pageStatusLine.textContent = "页面状态：当前页面未检测到视频播放器";
+  } else if (drmBlocked) {
+    pageStatusLine.textContent = "页面状态：检测到受 DRM 保护的视频流";
+  } else if (delayMs > 0 && activeCount > 0) {
+    pageStatusLine.textContent = `页面状态：已接管 ${mediaCount} 个${kindLabel} · 已延迟渲染 ${framesDrawn} 帧`;
+  } else {
+    pageStatusLine.textContent = `页面状态：已发现 ${mediaCount} 个${kindLabel}（当前延迟 0 ms 或视频已暂停）`;
+  }
+
   enabledToggle.checked = prefs.enabled;
   autoFollowToggle.checked = prefs.autoFollow;
 
@@ -55,14 +69,14 @@ function render(resp) {
 
   if (prefs.autoFollow) {
     sliderTitle.textContent = "网页额外微调偏移";
-    delaySlider.min = "-150";
-    delaySlider.max = "200";
+    delaySlider.min = "-300";
+    delaySlider.max = "500";
     delaySlider.value = String(prefs.manualOffsetMs);
     sliderValue.textContent = `${prefs.manualOffsetMs >= 0 ? "+" : ""}${prefs.manualOffsetMs} ms`;
   } else {
     sliderTitle.textContent = "手动固定画面延迟";
     delaySlider.min = "0";
-    delaySlider.max = "500";
+    delaySlider.max = "800";
     delaySlider.value = String(prefs.manualDelayMs);
     sliderValue.textContent = `${prefs.manualDelayMs} ms`;
   }

@@ -3,9 +3,11 @@
   window.__winpodSyncInjected = true;
 
   let port = null;
+  let reconnectTimer = null;
   let desiredDelayMs = 0;
   let hudTimer = null;
   const controllers = new Map();
+  const observedRoots = new WeakSet();
 
   function showHud(text) {
     let hud = document.getElementById("winpod-sync-hud");
@@ -19,7 +21,7 @@
         zIndex: "2147483647",
         padding: "8px 14px",
         borderRadius: "8px",
-        background: "rgba(20, 22, 28, 0.86)",
+        background: "rgba(20, 22, 28, 0.88)",
         color: "#F4F6FA",
         fontSize: "13px",
         fontFamily: "Microsoft YaHei UI, Segoe UI, sans-serif",
@@ -37,9 +39,11 @@
     }, 1300);
   }
 
-  class VideoDelayer {
-    constructor(video) {
-      this.video = video;
+  class MediaDelayer {
+    constructor(el, kind) {
+      this.el = el;
+      this.kind = kind; // "video" | "canvas"
+      this.hostEl = kind === "canvas" ? (el.closest?.("bwp-video, .bpx-player-video-wrap") || el.getRootNode?.().host || null) : null;
       this.queue = [];
       this.canvas = null;
       this.ctx = null;
@@ -47,22 +51,35 @@
       this.active = false;
       this.drmBlocked = false;
       this.capturing = false;
-      this.hiddenVideo = false;
+      this.hiddenSource = false;
       this.originalOpacity = null;
       this.lastDrawn = null;
+      this.framesDrawn = 0;
       this.captureMode = null;
       this.captureHandle = null;
       this.rafHandle = null;
       this.resizeObserver = null;
 
-      this.onStopEvent = () => this.resetStream();
+      this.onStopEvent = () => {
+        this.resetStream();
+        if (this.kind === "video") this.syncState();
+      };
       this.onPlayEvent = () => this.syncState();
-      video.addEventListener("pause", this.onStopEvent);
-      video.addEventListener("seeking", this.onStopEvent);
-      video.addEventListener("ended", this.onStopEvent);
-      video.addEventListener("emptied", this.onStopEvent);
-      video.addEventListener("play", this.onPlayEvent);
-      video.addEventListener("playing", this.onPlayEvent);
+
+      if (this.kind === "video") {
+        el.addEventListener("pause", this.onStopEvent);
+        el.addEventListener("seeking", this.onStopEvent);
+        el.addEventListener("ended", this.onStopEvent);
+        el.addEventListener("emptied", this.onStopEvent);
+        el.addEventListener("play", this.onPlayEvent);
+        el.addEventListener("playing", this.onPlayEvent);
+        el.addEventListener("loadeddata", this.onPlayEvent);
+      } else if (this.hostEl) {
+        this.hostEl.addEventListener("pause", this.onStopEvent);
+        this.hostEl.addEventListener("seeking", this.onStopEvent);
+        this.hostEl.addEventListener("play", this.onPlayEvent);
+        this.hostEl.addEventListener("playing", this.onPlayEvent);
+      }
     }
 
     setDelay(ms) {
@@ -74,8 +91,19 @@
       }
     }
 
+    isReadyAndPlaying() {
+      if (this.drmBlocked || this.delayMs <= 0 || document.hidden) return false;
+      if (this.kind === "video") {
+        return !this.el.paused && !this.el.ended && this.el.readyState >= 2;
+      }
+      if (this.hostEl && typeof this.hostEl.paused === "boolean" && this.hostEl.paused) {
+        return false;
+      }
+      return this.el.width > 0 && this.el.height > 0;
+    }
+
     syncState() {
-      if (this.drmBlocked || this.delayMs <= 0 || document.hidden || this.video.paused || this.video.ended || this.video.readyState < 2) {
+      if (!this.isReadyAndPlaying()) {
         this.stop();
         return;
       }
@@ -86,7 +114,7 @@
 
     ensureCanvas() {
       if (this.canvas && this.canvas.isConnected) return;
-      const parent = this.video.parentElement;
+      const parent = this.el.parentElement || this.el.parentNode;
       if (!parent) return;
 
       const canvas = document.createElement("canvas");
@@ -97,27 +125,28 @@
         background: "transparent",
         display: "none"
       });
-      this.video.insertAdjacentElement("afterend", canvas);
+      this.el.insertAdjacentElement("afterend", canvas);
       this.canvas = canvas;
       this.ctx = canvas.getContext("2d", { alpha: false });
       this.resizeObserver = new ResizeObserver(() => this.syncCanvasBounds());
-      this.resizeObserver.observe(this.video);
+      this.resizeObserver.observe(this.el);
       this.syncCanvasBounds();
     }
 
     syncCanvasBounds() {
-      if (!this.canvas || !this.video.parentElement) return;
-      const vRect = this.video.getBoundingClientRect();
-      const parent = this.canvas.offsetParent || this.video.parentElement;
+      if (!this.canvas || !this.el.isConnected) return;
+      const vRect = this.el.getBoundingClientRect();
+      const parent = this.canvas.offsetParent || this.el.parentElement;
+      if (!parent || vRect.width <= 0 || vRect.height <= 0) return;
       const pRect = parent.getBoundingClientRect();
-      if (vRect.width <= 0 || vRect.height <= 0) return;
 
-      const vStyle = getComputedStyle(this.video);
-      this.canvas.style.left = `${vRect.left - pRect.left}px`;
-      this.canvas.style.top = `${vRect.top - pRect.top}px`;
-      this.canvas.style.width = `${vRect.width}px`;
-      this.canvas.style.height = `${vRect.height}px`;
-      this.canvas.style.zIndex = vStyle.zIndex === "auto" ? "1" : vStyle.zIndex;
+      const vStyle = getComputedStyle(this.el);
+      this.canvas.style.setProperty("left", `${vRect.left - pRect.left}px`, "important");
+      this.canvas.style.setProperty("top", `${vRect.top - pRect.top}px`, "important");
+      this.canvas.style.setProperty("width", `${vRect.width}px`, "important");
+      this.canvas.style.setProperty("height", `${vRect.height}px`, "important");
+      const baseZ = Number(vStyle.zIndex);
+      this.canvas.style.setProperty("z-index", Number.isFinite(baseZ) ? String(baseZ + 1) : "2", "important");
 
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       const targetW = Math.max(2, Math.round(vRect.width * dpr));
@@ -128,21 +157,22 @@
       }
     }
 
-    hideOriginalVideo() {
-      if (this.hiddenVideo) return;
-      this.originalOpacity = this.video.style.getPropertyValue("opacity");
-      this.video.style.setProperty("opacity", "0", "important");
-      this.hiddenVideo = true;
+    hideOriginalSource() {
+      if (this.hiddenSource) return;
+      this.originalOpacity = this.el.style.getPropertyValue("opacity");
+      // Keep non-zero opacity (0.001) so Chromium does not treat the video as occluded and throttle frame decoding.
+      this.el.style.setProperty("opacity", "0.001", "important");
+      this.hiddenSource = true;
     }
 
-    restoreOriginalVideo() {
-      if (!this.hiddenVideo) return;
+    restoreOriginalSource() {
+      if (!this.hiddenSource) return;
       if (this.originalOpacity) {
-        this.video.style.setProperty("opacity", this.originalOpacity);
+        this.el.style.setProperty("opacity", this.originalOpacity);
       } else {
-        this.video.style.removeProperty("opacity");
+        this.el.style.removeProperty("opacity");
       }
-      this.hiddenVideo = false;
+      this.hiddenSource = false;
     }
 
     flushQueue() {
@@ -155,8 +185,8 @@
 
     resetStream() {
       this.flushQueue();
-      if (this.canvas) this.canvas.style.display = "none";
-      this.restoreOriginalVideo();
+      if (this.canvas) this.canvas.style.setProperty("display", "none", "important");
+      this.restoreOriginalSource();
     }
 
     start() {
@@ -169,11 +199,11 @@
     }
 
     stop() {
-      if (!this.active && this.queue.length === 0 && !this.hiddenVideo) return;
+      if (!this.active && this.queue.length === 0 && !this.hiddenSource) return;
       this.active = false;
       if (this.captureHandle !== null) {
-        if (this.captureMode === "vfc" && typeof this.video.cancelVideoFrameCallback === "function") {
-          this.video.cancelVideoFrameCallback(this.captureHandle);
+        if (this.captureMode === "vfc" && typeof this.el.cancelVideoFrameCallback === "function") {
+          this.el.cancelVideoFrameCallback(this.captureHandle);
         } else {
           cancelAnimationFrame(this.captureHandle);
         }
@@ -188,12 +218,20 @@
 
     destroy() {
       this.stop();
-      this.video.removeEventListener("pause", this.onStopEvent);
-      this.video.removeEventListener("seeking", this.onStopEvent);
-      this.video.removeEventListener("ended", this.onStopEvent);
-      this.video.removeEventListener("emptied", this.onStopEvent);
-      this.video.removeEventListener("play", this.onPlayEvent);
-      this.video.removeEventListener("playing", this.onPlayEvent);
+      if (this.kind === "video") {
+        this.el.removeEventListener("pause", this.onStopEvent);
+        this.el.removeEventListener("seeking", this.onStopEvent);
+        this.el.removeEventListener("ended", this.onStopEvent);
+        this.el.removeEventListener("emptied", this.onStopEvent);
+        this.el.removeEventListener("play", this.onPlayEvent);
+        this.el.removeEventListener("playing", this.onPlayEvent);
+        this.el.removeEventListener("loadeddata", this.onPlayEvent);
+      } else if (this.hostEl) {
+        this.hostEl.removeEventListener("pause", this.onStopEvent);
+        this.hostEl.removeEventListener("seeking", this.onStopEvent);
+        this.hostEl.removeEventListener("play", this.onPlayEvent);
+        this.hostEl.removeEventListener("playing", this.onPlayEvent);
+      }
       this.resizeObserver?.disconnect();
       this.canvas?.remove();
       this.canvas = null;
@@ -207,9 +245,9 @@
         await this.captureFrame();
         if (this.active) this.scheduleCapture();
       };
-      if (typeof this.video.requestVideoFrameCallback === "function") {
+      if (this.kind === "video" && typeof this.el.requestVideoFrameCallback === "function") {
         this.captureMode = "vfc";
-        this.captureHandle = this.video.requestVideoFrameCallback(step);
+        this.captureHandle = this.el.requestVideoFrameCallback(step);
       } else {
         this.captureMode = "raf";
         this.captureHandle = requestAnimationFrame(step);
@@ -217,33 +255,37 @@
     }
 
     async captureFrame() {
-      if (this.capturing || this.video.readyState < 2 || this.video.videoWidth === 0 || this.video.videoHeight === 0) return;
+      if (this.capturing) return;
+      const sw = this.kind === "video" ? this.el.videoWidth : this.el.width;
+      const sh = this.kind === "video" ? this.el.videoHeight : this.el.height;
+      if (sw === 0 || sh === 0) return;
+      if (this.kind === "video" && this.el.readyState < 2) return;
+
       this.capturing = true;
       const capturedAt = performance.now();
       try {
-        const vw = this.video.videoWidth;
-        const vh = this.video.videoHeight;
-        const bitmap = vw > 1920
-          ? await createImageBitmap(this.video, {
+        const bitmap = sw > 1920
+          ? await createImageBitmap(this.el, {
               resizeWidth: 1920,
-              resizeHeight: Math.max(2, Math.round((1920 * vh) / vw)),
+              resizeHeight: Math.max(2, Math.round((1920 * sh) / sw)),
               resizeQuality: "medium"
             })
-          : await createImageBitmap(this.video);
+          : await createImageBitmap(this.el);
 
         if (!this.active) {
           bitmap.close();
           return;
         }
         this.queue.push({ time: capturedAt, bitmap });
-        while (this.queue.length > 48) {
+        const maxQueue = Math.max(80, Math.ceil((this.delayMs / 1000) * 140) + 16);
+        while (this.queue.length > maxQueue) {
           const evicted = this.queue.shift();
           try { evicted.bitmap.close(); } catch {}
         }
       } catch (err) {
         if (err && (err.name === "SecurityError" || err.name === "NotSupportedError")) {
           this.drmBlocked = true;
-          notifyDrm(true);
+          notifyTelemetry();
           this.stop();
         }
       } finally {
@@ -275,7 +317,7 @@
       if (!current || current === this.lastDrawn) return;
       this.lastDrawn = current;
 
-      this.canvas.style.display = "block";
+      this.canvas.style.setProperty("display", "block", "important");
       this.syncCanvasBounds();
       const cw = this.canvas.width;
       const ch = this.canvas.height;
@@ -283,7 +325,7 @@
       const bh = current.bitmap.height;
       if (cw <= 0 || ch <= 0 || bw <= 0 || bh <= 0) return;
 
-      const fit = getComputedStyle(this.video).objectFit;
+      const fit = getComputedStyle(this.el).objectFit;
       const scale = fit === "cover" ? Math.max(cw / bw, ch / bh) : Math.min(cw / bw, ch / bh);
       const dw = bw * scale;
       const dh = bh * scale;
@@ -293,55 +335,120 @@
       this.ctx.fillStyle = "#000";
       this.ctx.fillRect(0, 0, cw, ch);
       this.ctx.drawImage(current.bitmap, dx, dy, dw, dh);
-      this.hideOriginalVideo();
+      this.hideOriginalSource();
+      this.framesDrawn++;
     }
   }
 
-  function notifyDrm(blocked) {
+  function findMediaTargets(root, out) {
+    if (!root) return;
+    if (root.querySelectorAll) {
+      for (const video of root.querySelectorAll("video")) {
+        out.set(video, "video");
+      }
+      for (const bwp of root.querySelectorAll("bwp-video, .bpx-player-video-wrap")) {
+        const searchRoot = bwp.shadowRoot || bwp;
+        const hasVideo = searchRoot.querySelector?.("video");
+        if (!hasVideo) {
+          for (const c of searchRoot.querySelectorAll("canvas:not([data-winpod-sync])")) {
+            out.set(c, "canvas");
+          }
+        }
+      }
+      for (const hostEl of root.querySelectorAll("*")) {
+        if (hostEl.shadowRoot) {
+          observeRoot(hostEl.shadowRoot);
+          findMediaTargets(hostEl.shadowRoot, out);
+        }
+      }
+    }
+  }
+
+  function snapshotTelemetry() {
+    let activeCount = 0;
+    let framesDrawn = 0;
+    let drmBlocked = false;
+    let kind = "";
+    for (const ctrl of controllers.values()) {
+      if (ctrl.active) activeCount++;
+      framesDrawn += ctrl.framesDrawn;
+      if (ctrl.drmBlocked) drmBlocked = true;
+      if (!kind) kind = ctrl.kind;
+    }
+    return {
+      host: location.hostname,
+      mediaCount: controllers.size,
+      activeCount,
+      framesDrawn,
+      kind,
+      drmBlocked
+    };
+  }
+
+  function notifyTelemetry() {
     try {
-      port?.postMessage({ type: "drm-status", blocked });
+      port?.postMessage({ type: "telemetry", ...snapshotTelemetry() });
     } catch {}
   }
 
   function connectPort() {
     if (port) return;
+    clearTimeout(reconnectTimer);
+    reconnectTimer = null;
     try {
       port = chrome.runtime.connect({ name: "winpod-video" });
-      port.postMessage({ type: "hello", host: location.hostname });
+      port.postMessage({ type: "hello", ...snapshotTelemetry() });
       port.onMessage.addListener((msg) => {
         if (msg?.type === "state") {
           desiredDelayMs = Number(msg.delayMs) || 0;
           for (const ctrl of controllers.values()) {
             ctrl.setDelay(desiredDelayMs);
           }
+          notifyTelemetry();
         }
       });
       port.onDisconnect.addListener(() => {
         port = null;
+        if (controllers.size > 0 && !reconnectTimer) {
+          reconnectTimer = setTimeout(connectPort, 1500);
+        }
       });
     } catch {
       port = null;
     }
   }
 
-  function scanVideos() {
-    const videos = new Set(document.querySelectorAll("video"));
-    for (const [video, ctrl] of controllers.entries()) {
-      if (!videos.has(video) || !video.isConnected) {
+  function scanMedia() {
+    const found = new Map();
+    findMediaTargets(document, found);
+
+    let changed = false;
+    for (const [el, ctrl] of controllers.entries()) {
+      if (!found.has(el) || !el.isConnected) {
         ctrl.destroy();
-        controllers.delete(video);
+        controllers.delete(el);
+        changed = true;
       }
     }
-    for (const video of videos) {
-      if (!controllers.has(video)) {
-        const ctrl = new VideoDelayer(video);
-        controllers.set(video, ctrl);
+    for (const [el, kind] of found.entries()) {
+      if (!controllers.has(el)) {
+        const ctrl = new MediaDelayer(el, kind);
+        controllers.set(el, ctrl);
         ctrl.setDelay(desiredDelayMs);
+        changed = true;
       }
     }
     if (controllers.size > 0) {
       connectPort();
+      if (changed) notifyTelemetry();
     }
+  }
+
+  function observeRoot(root) {
+    if (!root || observedRoots.has(root)) return;
+    observedRoots.add(root);
+    const observer = new MutationObserver(() => scanMedia());
+    observer.observe(root, { childList: true, subtree: true });
   }
 
   document.addEventListener("visibilitychange", () => {
@@ -365,7 +472,10 @@
     } catch {}
   });
 
-  const observer = new MutationObserver(() => scanVideos());
-  observer.observe(document.documentElement, { childList: true, subtree: true });
-  scanVideos();
+  observeRoot(document.documentElement);
+  scanMedia();
+  setInterval(() => {
+    scanMedia();
+    if (port && controllers.size > 0) notifyTelemetry();
+  }, 1500);
 })();

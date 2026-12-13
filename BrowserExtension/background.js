@@ -23,19 +23,22 @@ let winpodStatus = {
 const ports = new Map();
 let pollTimer = null;
 let pollInFlight = false;
-let prefsLoaded = false;
+let prefsLoadPromise = null;
 
-async function loadPrefs() {
-  if (prefsLoaded) return;
-  const saved = await chrome.storage.local.get(DEFAULT_PREFS);
-  prefs = {
-    enabled: Boolean(saved.enabled),
-    autoFollow: Boolean(saved.autoFollow),
-    manualOffsetMs: Number.isFinite(saved.manualOffsetMs) ? saved.manualOffsetMs : 0,
-    manualDelayMs: Number.isFinite(saved.manualDelayMs) ? saved.manualDelayMs : 200,
-    disabledHosts: saved.disabledHosts && typeof saved.disabledHosts === "object" ? saved.disabledHosts : {}
-  };
-  prefsLoaded = true;
+function ensurePrefsLoaded() {
+  if (!prefsLoadPromise) {
+    prefsLoadPromise = (async () => {
+      const saved = await chrome.storage.local.get(DEFAULT_PREFS);
+      prefs = {
+        enabled: Boolean(saved.enabled),
+        autoFollow: Boolean(saved.autoFollow),
+        manualOffsetMs: Number.isFinite(saved.manualOffsetMs) ? saved.manualOffsetMs : 0,
+        manualDelayMs: Number.isFinite(saved.manualDelayMs) ? saved.manualDelayMs : 200,
+        disabledHosts: saved.disabledHosts && typeof saved.disabledHosts === "object" ? saved.disabledHosts : {}
+      };
+    })();
+  }
+  return prefsLoadPromise;
 }
 
 function clamp(v, min, max) {
@@ -69,19 +72,23 @@ function updateBadge() {
   chrome.action.setBadgeBackgroundColor({ color: badgeDelay > 0 ? "#2FAE94" : "#6B7280" });
 }
 
+function pushStateToPort(port, meta) {
+  try {
+    port.postMessage({
+      type: "state",
+      delayMs: computeDelayForHost(meta.host),
+      prefs,
+      winpod: winpodStatus
+    });
+  } catch {
+    ports.delete(port);
+  }
+}
+
 function broadcastState() {
   updateBadge();
   for (const [port, meta] of ports.entries()) {
-    try {
-      port.postMessage({
-        type: "state",
-        delayMs: computeDelayForHost(meta.host),
-        prefs,
-        winpod: winpodStatus
-      });
-    } catch {
-      ports.delete(port);
-    }
+    pushStateToPort(port, meta);
   }
 }
 
@@ -89,7 +96,7 @@ async function pollWinPod() {
   if (pollInFlight) return;
   pollInFlight = true;
   try {
-    await loadPrefs();
+    await ensurePrefsLoaded();
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 900);
     try {
@@ -134,31 +141,66 @@ function ensurePolling() {
   }
 }
 
+function summarizeTabTelemetry(tabId) {
+  let pageConnected = false;
+  let mediaCount = 0;
+  let activeCount = 0;
+  let framesDrawn = 0;
+  let drmBlocked = false;
+  let kind = "";
+
+  for (const [port, meta] of ports.entries()) {
+    if (Number.isInteger(tabId) && port.sender?.tab?.id !== tabId) continue;
+    pageConnected = true;
+    mediaCount += meta.mediaCount || 0;
+    activeCount += meta.activeCount || 0;
+    framesDrawn += meta.framesDrawn || 0;
+    if (meta.drmBlocked) drmBlocked = true;
+    if (!kind && meta.kind) kind = meta.kind;
+  }
+
+  return { pageConnected, mediaCount, activeCount, framesDrawn, drmBlocked, kind };
+}
+
 chrome.runtime.onInstalled.addListener(async () => {
-  await loadPrefs();
+  await ensurePrefsLoaded();
   await pollWinPod();
 });
 
 chrome.runtime.onStartup.addListener(async () => {
-  await loadPrefs();
+  await ensurePrefsLoaded();
   await pollWinPod();
 });
 
-chrome.runtime.onConnect.addListener(async (port) => {
+chrome.runtime.onConnect.addListener((port) => {
   if (port.name !== "winpod-video") return;
-  await loadPrefs();
-  const meta = { host: "" };
+
+  const meta = {
+    host: "",
+    mediaCount: 0,
+    activeCount: 0,
+    framesDrawn: 0,
+    kind: "",
+    drmBlocked: false
+  };
   ports.set(port, meta);
 
+  // Attach listeners synchronously before any await so the initial "hello" message is never missed.
   port.onMessage.addListener((msg) => {
     if (msg?.type === "hello") {
       meta.host = typeof msg.host === "string" ? msg.host : "";
-      port.postMessage({
-        type: "state",
-        delayMs: computeDelayForHost(meta.host),
-        prefs,
-        winpod: winpodStatus
-      });
+      meta.mediaCount = Number(msg.mediaCount) || 0;
+      meta.activeCount = Number(msg.activeCount) || 0;
+      meta.framesDrawn = Number(msg.framesDrawn) || 0;
+      meta.kind = typeof msg.kind === "string" ? msg.kind : "";
+      meta.drmBlocked = Boolean(msg.drmBlocked);
+      ensurePrefsLoaded().then(() => pushStateToPort(port, meta));
+    } else if (msg?.type === "telemetry") {
+      meta.mediaCount = Number(msg.mediaCount) || 0;
+      meta.activeCount = Number(msg.activeCount) || 0;
+      meta.framesDrawn = Number(msg.framesDrawn) || 0;
+      meta.kind = typeof msg.kind === "string" ? msg.kind : meta.kind;
+      meta.drmBlocked = Boolean(msg.drmBlocked);
     } else if (msg?.type === "drm-status") {
       meta.drmBlocked = Boolean(msg.blocked);
     }
@@ -169,29 +211,26 @@ chrome.runtime.onConnect.addListener(async (port) => {
     ensurePolling();
   });
 
-  ensurePolling();
+  ensurePrefsLoaded().then(() => {
+    if (ports.has(port)) {
+      pushStateToPort(port, meta);
+      ensurePolling();
+    }
+  });
 });
 
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
   (async () => {
-    await loadPrefs();
+    await ensurePrefsLoaded();
     if (msg?.type === "get-state") {
       await pollWinPod();
       const host = typeof msg.host === "string" ? msg.host : "";
-      let drmBlocked = false;
-      if (Number.isInteger(msg.tabId)) {
-        for (const [port, meta] of ports.entries()) {
-          if (port.sender?.tab?.id === msg.tabId && meta.drmBlocked) {
-            drmBlocked = true;
-            break;
-          }
-        }
-      }
+      const telemetry = summarizeTabTelemetry(msg.tabId);
       sendResponse({
         prefs,
         winpod: winpodStatus,
         delayMs: computeDelayForHost(host),
-        drmBlocked
+        ...telemetry
       });
       return;
     }
@@ -200,7 +239,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       const next = msg.prefs || {};
       if (typeof next.enabled === "boolean") prefs.enabled = next.enabled;
       if (typeof next.autoFollow === "boolean") prefs.autoFollow = next.autoFollow;
-      if (Number.isFinite(next.manualOffsetMs)) prefs.manualOffsetMs = clamp(next.manualOffsetMs, -250, 300);
+      if (Number.isFinite(next.manualOffsetMs)) prefs.manualOffsetMs = clamp(next.manualOffsetMs, -300, 500);
       if (Number.isFinite(next.manualDelayMs)) prefs.manualDelayMs = clamp(next.manualDelayMs, 0, 800);
       if (next.disabledHosts && typeof next.disabledHosts === "object") prefs.disabledHosts = next.disabledHosts;
       await chrome.storage.local.set(prefs);
@@ -213,7 +252,7 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
     if (msg?.type === "nudge-offset") {
       const delta = Number(msg.delta) || 0;
       if (prefs.autoFollow) {
-        prefs.manualOffsetMs = clamp(prefs.manualOffsetMs + delta, -250, 300);
+        prefs.manualOffsetMs = clamp(prefs.manualOffsetMs + delta, -300, 500);
       } else {
         prefs.manualDelayMs = clamp(prefs.manualDelayMs + delta, 0, 800);
       }

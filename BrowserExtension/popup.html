@@ -25,7 +25,7 @@
     * { box-sizing: border-box; }
     body {
       margin: 0;
-      width: 312px;
+      width: 320px;
       padding: 12px;
       background: var(--bg);
       color: var(--text);
@@ -85,6 +85,13 @@
       cursor: pointer;
     }
     button:hover { border-color: var(--accent); }
+    .diag {
+      margin-top: 6px;
+      padding-top: 6px;
+      border-top: 1px solid var(--border);
+      color: var(--muted);
+      font-size: 12px;
+    }
     .warn {
       display: none;
       margin-top: 6px;
@@ -113,6 +120,7 @@
       <span>当前网页画面延迟</span>
       <span id="effectiveDelay" class="delay-num">0 ms</span>
     </div>
+    <div id="pageStatusLine" class="diag">正在检查当前页面播放器…</div>
     <div id="drmWarn" class="warn">当前页面为加密版权流（DRM），浏览器禁止扩展截取画面帧，已自动保留原样播放。</div>
   </div>
 
@@ -136,7 +144,7 @@
       <span id="sliderTitle">微调偏移</span>
       <span id="sliderValue" class="muted">0 ms</span>
     </div>
-    <input type="range" id="delaySlider" min="-150" max="200" step="5" value="0" />
+    <input type="range" id="delaySlider" min="-300" max="500" step="5" value="0" />
     <div class="btn-row">
       <button id="minus10">-10 ms</button>
       <button id="resetOffset">归零 / 预设</button>
