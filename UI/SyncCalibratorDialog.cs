@@ -1,11 +1,9 @@
-using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using System.Text;
 using Windows.ApplicationModel.DataTransfer;
 using Windows.UI;
 
@@ -15,15 +13,6 @@ internal sealed record CalibrationOutcome(bool Save, bool Clear, int OffsetMs);
 
 internal static class SyncCalibratorDialog
 {
-    private const uint SND_ASYNC = 0x0001;
-    private const uint SND_NODEFAULT = 0x0002;
-    private const uint SND_MEMORY = 0x0004;
-
-    [DllImport("winmm.dll", EntryPoint = "PlaySoundW")]
-    private static extern bool PlaySound(IntPtr pszSound, IntPtr hmod, uint fdwSound);
-
-    private static readonly byte[] ClickWav = CreateClickWav();
-
     public static async Task<CalibrationOutcome> ShowAsync(
         XamlRoot xamlRoot,
         ElementTheme theme,
@@ -34,14 +23,20 @@ internal static class SyncCalibratorDialog
     {
         int offsetMs = Math.Clamp(initialOffsetMs, 0, 600);
         bool running = true;
-        var watch = Stopwatch.StartNew();
-        long lastBeat = -1;
-
-        var wavHandle = GCHandle.Alloc(ClickWav, GCHandleType.Pinned);
-        var wavPtr = wavHandle.AddrOfPinnedObject();
+        using var player = new WaveBeatPlayer();
 
         var root = new StackPanel { Spacing = 12, MinWidth = 420 };
-        if (!isActive)
+        if (player.ErrorMessage != null)
+        {
+            root.Children.Add(new InfoBar
+            {
+                IsOpen = true,
+                IsClosable = false,
+                Severity = InfoBarSeverity.Warning,
+                Message = $"无法启动校准音频流：{player.ErrorMessage}"
+            });
+        }
+        else if (!isActive)
         {
             root.Children.Add(new InfoBar
             {
@@ -51,6 +46,10 @@ internal static class SyncCalibratorDialog
                 Message = "当前未连接 HomePod，可先预演；连接音箱后再试才能测出真实的无线延迟。"
             });
         }
+
+        var dimDotBrush = new SolidColorBrush(Color.FromArgb(38, 128, 128, 140));
+        var litDotBrush = new SolidColorBrush(Color.FromArgb(245, 47, 200, 160));
+        var pauseDotBrush = new SolidColorBrush(Color.FromArgb(40, 128, 128, 140));
 
         var canvas = new Canvas { Height = 72 };
         var trackBorder = new Border
@@ -64,7 +63,7 @@ internal static class SyncCalibratorDialog
         };
         var rail = new Rectangle { Height = 3, Fill = new SolidColorBrush(Color.FromArgb(70, 128, 128, 140)), RadiusX = 1.5, RadiusY = 1.5 };
         var centerLine = new Line { X1 = 200, X2 = 200, Y1 = 8, Y2 = 64, StrokeThickness = 2, Stroke = new SolidColorBrush(Color.FromArgb(140, 47, 174, 148)) };
-        var flashDot = new Ellipse { Width = 28, Height = 28, Fill = new SolidColorBrush(Color.FromArgb(50, 128, 128, 140)) };
+        var flashDot = new Ellipse { Width = 28, Height = 28, Fill = dimDotBrush };
         var marker = new Rectangle { Width = 6, Height = 44, RadiusX = 3, RadiusY = 3, Fill = new SolidColorBrush(Color.FromArgb(255, 57, 142, 230)) };
         canvas.Children.Add(rail);
         canvas.Children.Add(centerLine);
@@ -152,15 +151,7 @@ internal static class SyncCalibratorDialog
         {
             running = !running;
             toggleBeat.Content = running ? "暂停节拍" : "继续节拍";
-            if (!running)
-            {
-                PlaySound(IntPtr.Zero, IntPtr.Zero, 0);
-            }
-            else
-            {
-                watch.Restart();
-                lastBeat = -1;
-            }
+            player.SetPaused(!running);
         };
         copyBtn.Click += (_, _) =>
         {
@@ -186,29 +177,19 @@ internal static class SyncCalibratorDialog
             {
                 Canvas.SetLeft(marker, cx - marker.Width / 2.0);
                 Canvas.SetTop(marker, h / 2.0 - marker.Height / 2.0);
-                flashDot.Fill = new SolidColorBrush(Color.FromArgb(40, 128, 128, 140));
+                flashDot.Fill = pauseDotBrush;
                 return;
             }
 
-            double elapsed = watch.Elapsed.TotalMilliseconds;
-            long beat = (long)Math.Floor(elapsed / 1000.0);
-            if (beat > lastBeat)
-            {
-                lastBeat = beat;
-                PlaySound(wavPtr, IntPtr.Zero, SND_MEMORY | SND_ASYNC | SND_NODEFAULT);
-            }
-
-            double visualElapsed = elapsed - offsetMs;
+            double audioMs = player.GetPlaybackMs();
+            double visualElapsed = audioMs - WaveBeatPlayer.BeatOffsetMs - offsetMs;
             double phase = ((visualElapsed % 1000.0) + 1000.0) % 1000.0;
             double signedMs = phase <= 500.0 ? phase : phase - 1000.0;
             double x = w * (0.5 + (signedMs / 1000.0) * 0.86);
             Canvas.SetLeft(marker, x - marker.Width / 2.0);
             Canvas.SetTop(marker, h / 2.0 - marker.Height / 2.0);
 
-            bool lit = Math.Abs(signedMs) <= 45.0;
-            flashDot.Fill = lit
-                ? new SolidColorBrush(Color.FromArgb(245, 47, 200, 160))
-                : new SolidColorBrush(Color.FromArgb(38, 128, 128, 140));
+            flashDot.Fill = Math.Abs(signedMs) <= 45.0 ? litDotBrush : dimDotBrush;
         }
 
         var dialog = new ContentDialog
@@ -237,43 +218,289 @@ internal static class SyncCalibratorDialog
         finally
         {
             CompositionTarget.Rendering -= OnRendering;
-            PlaySound(IntPtr.Zero, IntPtr.Zero, 0);
-            if (wavHandle.IsAllocated)
-            {
-                wavHandle.Free();
-            }
         }
     }
 
-    private static byte[] CreateClickWav()
+    private sealed class WaveBeatPlayer : IDisposable
     {
-        const int sampleRate = 44100;
-        const int samples = sampleRate * 24 / 1000;
-        const int dataBytes = samples * 2;
-        var wav = new byte[44 + dataBytes];
+        public const int SampleRate = 44100;
+        public const int Channels = 2;
+        public const int BitsPerSample = 16;
+        public const int BytesPerFrame = Channels * (BitsPerSample / 8);
+        public const int BytesPerSec = SampleRate * BytesPerFrame;
+        public const double BeatOffsetMs = 500.0;
 
-        Encoding.ASCII.GetBytes("RIFF").CopyTo(wav, 0);
-        BitConverter.GetBytes(36 + dataBytes).CopyTo(wav, 4);
-        Encoding.ASCII.GetBytes("WAVE").CopyTo(wav, 8);
-        Encoding.ASCII.GetBytes("fmt ").CopyTo(wav, 12);
-        BitConverter.GetBytes(16).CopyTo(wav, 16);
-        BitConverter.GetBytes((short)1).CopyTo(wav, 20);
-        BitConverter.GetBytes((short)1).CopyTo(wav, 22);
-        BitConverter.GetBytes(sampleRate).CopyTo(wav, 24);
-        BitConverter.GetBytes(sampleRate * 2).CopyTo(wav, 28);
-        BitConverter.GetBytes((short)2).CopyTo(wav, 32);
-        BitConverter.GetBytes((short)16).CopyTo(wav, 34);
-        Encoding.ASCII.GetBytes("data").CopyTo(wav, 36);
-        BitConverter.GetBytes(dataBytes).CopyTo(wav, 40);
+        private const uint WAVE_MAPPER = 0xFFFFFFFF;
+        private const uint CALLBACK_EVENT = 0x00050000;
+        private const uint WHDR_DONE = 0x00000001;
+        private const uint WHDR_INQUEUE = 0x00000010;
+        private const uint TIME_MS = 0x0001;
+        private const uint TIME_SAMPLES = 0x0002;
+        private const uint TIME_BYTES = 0x0004;
 
-        for (int i = 0; i < samples; i++)
+        [StructLayout(LayoutKind.Sequential, Pack = 1)]
+        private struct WAVEFORMATEX
         {
-            double t = i / (double)sampleRate;
-            double env = Math.Min(1.0, i / 44.0) * Math.Exp(-i / 170.0);
-            double wave = Math.Sin(2.0 * Math.PI * 1200.0 * t);
-            short sample = (short)Math.Clamp(Math.Round(wave * env * short.MaxValue * 0.55), short.MinValue, short.MaxValue);
-            BitConverter.GetBytes(sample).CopyTo(wav, 44 + i * 2);
+            public ushort wFormatTag;
+            public ushort nChannels;
+            public uint nSamplesPerSec;
+            public uint nAvgBytesPerSec;
+            public ushort nBlockAlign;
+            public ushort wBitsPerSample;
+            public ushort cbSize;
         }
-        return wav;
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct WAVEHDR
+        {
+            public IntPtr lpData;
+            public uint dwBufferLength;
+            public uint dwBytesRecorded;
+            public IntPtr dwUser;
+            public uint dwFlags;
+            public uint dwLoops;
+            public IntPtr lpNext;
+            public IntPtr reserved;
+        }
+
+        [StructLayout(LayoutKind.Sequential, Pack = 1)]
+        private struct MMTIME
+        {
+            public uint wType;
+            public uint u1;
+            public uint u2;
+        }
+
+        [DllImport("winmm.dll")] private static extern int waveOutOpen(out IntPtr hWaveOut, uint uDeviceID, ref WAVEFORMATEX lpFormat, IntPtr dwCallback, IntPtr dwInstance, uint fdwOpen);
+        [DllImport("winmm.dll")] private static extern int waveOutPrepareHeader(IntPtr hWaveOut, IntPtr lpWaveOutHdr, int uSize);
+        [DllImport("winmm.dll")] private static extern int waveOutUnprepareHeader(IntPtr hWaveOut, IntPtr lpWaveOutHdr, int uSize);
+        [DllImport("winmm.dll")] private static extern int waveOutWrite(IntPtr hWaveOut, IntPtr lpWaveOutHdr, int uSize);
+        [DllImport("winmm.dll")] private static extern int waveOutPause(IntPtr hWaveOut);
+        [DllImport("winmm.dll")] private static extern int waveOutRestart(IntPtr hWaveOut);
+        [DllImport("winmm.dll")] private static extern int waveOutReset(IntPtr hWaveOut);
+        [DllImport("winmm.dll")] private static extern int waveOutClose(IntPtr hWaveOut);
+        [DllImport("winmm.dll")] private static extern int waveOutGetPosition(IntPtr hWaveOut, ref MMTIME pmmt, int cbmmt);
+
+        private readonly byte[][] buffers = new byte[2][];
+        private readonly GCHandle[] pins = new GCHandle[2];
+        private readonly IntPtr[] headers = new IntPtr[2];
+        private readonly bool[] prepared = new bool[2];
+        private readonly AutoResetEvent doneEvent = new(false);
+        private readonly ManualResetEvent stopEvent = new(false);
+        private readonly Stopwatch fallbackClock = Stopwatch.StartNew();
+        private readonly object posLock = new();
+        private readonly Thread? worker;
+        private readonly int headerSize = Marshal.SizeOf<WAVEHDR>();
+        private readonly int mmtimeSize = Marshal.SizeOf<MMTIME>();
+        private IntPtr hWaveOut;
+        private int disposed;
+        private volatile bool closing;
+        private volatile bool paused;
+        private double lastHwMs;
+        private long lastHwTick;
+
+        public string? ErrorMessage { get; }
+
+        public WaveBeatPlayer()
+        {
+            var template = CreateBeatLoopPcm();
+            var fmt = new WAVEFORMATEX
+            {
+                wFormatTag = 1,
+                nChannels = Channels,
+                nSamplesPerSec = SampleRate,
+                nBlockAlign = BytesPerFrame,
+                nAvgBytesPerSec = BytesPerSec,
+                wBitsPerSample = BitsPerSample,
+                cbSize = 0
+            };
+
+            int rc = waveOutOpen(
+                out hWaveOut,
+                WAVE_MAPPER,
+                ref fmt,
+                doneEvent.SafeWaitHandle.DangerousGetHandle(),
+                IntPtr.Zero,
+                CALLBACK_EVENT);
+            if (rc != 0 || hWaveOut == IntPtr.Zero)
+            {
+                ErrorMessage = $"waveOutOpen 错误码 {rc}";
+                hWaveOut = IntPtr.Zero;
+                return;
+            }
+
+            for (int i = 0; i < 2; i++)
+            {
+                buffers[i] = (byte[])template.Clone();
+                pins[i] = GCHandle.Alloc(buffers[i], GCHandleType.Pinned);
+                headers[i] = Marshal.AllocHGlobal(headerSize);
+                var hdr = new WAVEHDR
+                {
+                    lpData = pins[i].AddrOfPinnedObject(),
+                    dwBufferLength = (uint)buffers[i].Length
+                };
+                Marshal.StructureToPtr(hdr, headers[i], false);
+
+                rc = waveOutPrepareHeader(hWaveOut, headers[i], headerSize);
+                if (rc != 0)
+                {
+                    ErrorMessage = $"waveOutPrepareHeader 错误码 {rc}";
+                    Dispose();
+                    return;
+                }
+                prepared[i] = true;
+            }
+
+            for (int i = 0; i < 2; i++)
+            {
+                rc = waveOutWrite(hWaveOut, headers[i], headerSize);
+                if (rc != 0)
+                {
+                    ErrorMessage = $"waveOutWrite 错误码 {rc}";
+                    Dispose();
+                    return;
+                }
+            }
+
+            lastHwTick = Stopwatch.GetTimestamp();
+            worker = new Thread(RefillLoop) { IsBackground = true, Name = "WinPod.CalibratorAudio" };
+            worker.Start();
+        }
+
+        private void RefillLoop()
+        {
+            WaitHandle[] waits = [stopEvent, doneEvent];
+            while (!closing)
+            {
+                int signaled = WaitHandle.WaitAny(waits, 250);
+                if (closing || signaled == 0) break;
+
+                for (int i = 0; i < 2; i++)
+                {
+                    if (closing || headers[i] == IntPtr.Zero) break;
+                    var hdr = Marshal.PtrToStructure<WAVEHDR>(headers[i]);
+                    if ((hdr.dwFlags & WHDR_DONE) != 0 && (hdr.dwFlags & WHDR_INQUEUE) == 0)
+                    {
+                        waveOutWrite(hWaveOut, headers[i], headerSize);
+                    }
+                }
+            }
+        }
+
+        public double GetPlaybackMs()
+        {
+            if (hWaveOut == IntPtr.Zero)
+            {
+                return fallbackClock.Elapsed.TotalMilliseconds;
+            }
+
+            var time = new MMTIME { wType = TIME_SAMPLES };
+            int rc = waveOutGetPosition(hWaveOut, ref time, mmtimeSize);
+            if (rc != 0)
+            {
+                return fallbackClock.Elapsed.TotalMilliseconds;
+            }
+
+            double currentHwMs = time.wType switch
+            {
+                TIME_SAMPLES => time.u1 * 1000.0 / SampleRate,
+                TIME_BYTES => time.u1 * 1000.0 / BytesPerSec,
+                TIME_MS => time.u1,
+                _ => fallbackClock.Elapsed.TotalMilliseconds
+            };
+
+            lock (posLock)
+            {
+                if (paused) return lastHwMs;
+                if (Math.Abs(currentHwMs - lastHwMs) > 0.01 || lastHwTick == 0)
+                {
+                    lastHwMs = currentHwMs;
+                    lastHwTick = Stopwatch.GetTimestamp();
+                }
+                double interp = Math.Min(15.0, Stopwatch.GetElapsedTime(lastHwTick).TotalMilliseconds);
+                return lastHwMs + interp;
+            }
+        }
+
+        public void SetPaused(bool shouldPause)
+        {
+            if (hWaveOut == IntPtr.Zero) return;
+            lock (posLock)
+            {
+                if (paused == shouldPause) return;
+                paused = shouldPause;
+                if (shouldPause) waveOutPause(hWaveOut);
+                else
+                {
+                    lastHwTick = Stopwatch.GetTimestamp();
+                    waveOutRestart(hWaveOut);
+                }
+            }
+        }
+
+        private static byte[] CreateBeatLoopPcm()
+        {
+            var pcm = new byte[BytesPerSec];
+            const int beatStartFrame = SampleRate / 2; // 500 ms offset warms up stream cleanly before beat 1.
+            const int pipFrames = SampleRate * 35 / 1000;
+
+            for (int f = 0; f < pipFrames; f++)
+            {
+                double t = f / (double)SampleRate;
+                double env = Math.Min(1.0, f / 66.0) * Math.Exp(-f / 260.0);
+                double wave = 0.8 * Math.Sin(2.0 * Math.PI * 1000.0 * t)
+                            + 0.2 * Math.Sin(2.0 * Math.PI * 2000.0 * t);
+                short sample = (short)Math.Clamp(Math.Round(wave * env * short.MaxValue * 0.68), short.MinValue, short.MaxValue);
+                int byteOffset = (beatStartFrame + f) * BytesPerFrame;
+                BitConverter.GetBytes(sample).CopyTo(pcm, byteOffset);
+                BitConverter.GetBytes(sample).CopyTo(pcm, byteOffset + 2);
+            }
+            return pcm;
+        }
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref disposed, 1) != 0)
+            {
+                return;
+            }
+            closing = true;
+            stopEvent.Set();
+            if (worker is { IsAlive: true })
+            {
+                worker.Join(1000);
+            }
+
+            if (hWaveOut != IntPtr.Zero)
+            {
+                waveOutReset(hWaveOut);
+                for (int i = 0; i < 2; i++)
+                {
+                    if (prepared[i] && headers[i] != IntPtr.Zero)
+                    {
+                        waveOutUnprepareHeader(hWaveOut, headers[i], headerSize);
+                        prepared[i] = false;
+                    }
+                }
+                waveOutClose(hWaveOut);
+                hWaveOut = IntPtr.Zero;
+            }
+
+            for (int i = 0; i < 2; i++)
+            {
+                if (headers[i] != IntPtr.Zero)
+                {
+                    Marshal.FreeHGlobal(headers[i]);
+                    headers[i] = IntPtr.Zero;
+                }
+                if (pins[i].IsAllocated)
+                {
+                    pins[i].Free();
+                }
+            }
+
+            doneEvent.Dispose();
+            stopEvent.Dispose();
+        }
     }
 }
