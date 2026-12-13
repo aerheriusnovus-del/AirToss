@@ -50,6 +50,8 @@ public sealed class AppSettings : ObservableObject
     public bool HotkeyToastEnabled { get => _HotkeyToastEnabled; set => Set(ref _HotkeyToastEnabled, value); }
     private bool _AutoGameLatency = false;
     public bool AutoGameLatency { get => _AutoGameLatency; set => Set(ref _AutoGameLatency, value); }
+    private int? _CalibratedOffsetMs = null;
+    public int? CalibratedOffsetMs { get => _CalibratedOffsetMs; set => Set(ref _CalibratedOffsetMs, value); }
     private bool _IdleDisconnectEnabled = false;
     public bool IdleDisconnectEnabled { get => _IdleDisconnectEnabled; set => Set(ref _IdleDisconnectEnabled, value); }
     private int _IdleDisconnectMinutes = 15;
@@ -129,6 +131,7 @@ public sealed class AppSettings : ObservableObject
         if (IdleDisconnectMinutes is < 1 or > 240) return "Idle disconnect timeout must be between 1 and 240 minutes.";
         if (!TryParseClock(IdleDisconnectStart, out _) || !TryParseClock(IdleDisconnectEnd, out _)) return "Select a valid HH:mm time range.";
         if (StereoGroups.Any(g => string.IsNullOrWhiteSpace(g.PrimaryId) || string.IsNullOrWhiteSpace(g.SecondaryId) || g.PrimaryId == g.SecondaryId)) return "Stereo groups require two distinct speakers.";
+        if (CalibratedOffsetMs is < 0 or > 2000) return "Calibrated offset must be between 0 and 2000 ms.";
         return null;
     }
     public static bool TryParseClock(string? text, out TimeOnly time) =>
@@ -148,6 +151,7 @@ public sealed class AppSettings : ObservableObject
         AutoConnectOnDiscover = source.AutoConnectOnDiscover; ForceReconnect = source.ForceReconnect;
         MaxReconnectAttempts = source.MaxReconnectAttempts; AvoidBusySpeaker = source.AvoidBusySpeaker;
         HotkeyToastEnabled = source.HotkeyToastEnabled; AutoGameLatency = source.AutoGameLatency;
+        CalibratedOffsetMs = source.CalibratedOffsetMs;
         IdleDisconnectEnabled = source.IdleDisconnectEnabled; IdleDisconnectMinutes = source.IdleDisconnectMinutes;
         IdleDisconnectScheduleOnly = source.IdleDisconnectScheduleOnly;
         IdleDisconnectStart = source.IdleDisconnectStart; IdleDisconnectEnd = source.IdleDisconnectEnd;

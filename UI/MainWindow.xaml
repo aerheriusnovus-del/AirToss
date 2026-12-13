@@ -98,10 +98,11 @@
       </Border>
       <Border Style="{StaticResource Card}">
         <StackPanel x:Name="LatencyControls" Spacing="4">
-          <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <Grid ColumnSpacing="8"><Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
             <FontIcon x:Name="LatencyGlyph" Glyph="&#xE916;" FontSize="19"/><TextBlock x:Name="LatencyHeading" Grid.Column="1" Text="目标延迟" Style="{StaticResource CardHeading}"/>
-            <NumberBox x:Name="LatencyNumber" Grid.Column="2" Width="69" Minimum="0" Maximum="2000" Value="240" SmallChange="1" LargeChange="20" SpinButtonPlacementMode="Hidden" ValueChanged="LatencyNumberChanged" AutomationProperties.Name="自定义延迟毫秒"/>
-            <TextBlock Grid.Column="3" Text="ms" Style="{StaticResource Subtle}" VerticalAlignment="Center"/>
+            <Button x:Name="CalibrateButton" Grid.Column="2" Content="校准" Click="OpenCalibratorClick" Padding="8,2" FontSize="12" VerticalAlignment="Center" ToolTipService.ToolTip="音画同步校准（实测无线延迟）" AutomationProperties.Name="音画同步校准"/>
+            <NumberBox x:Name="LatencyNumber" Grid.Column="3" Width="69" Minimum="0" Maximum="2000" Value="240" SmallChange="1" LargeChange="20" SpinButtonPlacementMode="Hidden" ValueChanged="LatencyNumberChanged" AutomationProperties.Name="自定义延迟毫秒"/>
+            <TextBlock Grid.Column="4" Text="ms" Style="{StaticResource Subtle}" VerticalAlignment="Center"/>
           </Grid>
           <Slider x:Name="LatencySlider" VerticalAlignment="Center" Minimum="0" Maximum="2000" Value="240" StepFrequency="1" SmallChange="1" LargeChange="20" ValueChanged="LatencySliderChanged" AutomationProperties.Name="目标延迟"/>
           <Grid x:Name="LatencyPresets" ColumnSpacing="5"><Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions></Grid>
@@ -467,6 +468,24 @@
           <TextBlock Text="进入全屏游戏时自动切至 120 ms，退出后恢复原延迟。" Style="{StaticResource Subtle}"/>
         </StackPanel>
         <ToggleSwitch Grid.Column="2" x:Name="AutoGameLatency" MinWidth="0" AutomationProperties.Name="全屏游戏自动低延迟"/>
+      </Grid>
+    </Border>
+    <Border Style="{StaticResource Card}">
+      <Grid ColumnSpacing="12">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <FontIcon Glyph="&#xE916;" FontSize="19" Width="24" IsTextScaleFactorEnabled="False" VerticalAlignment="Center"/>
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+          <TextBlock Text="音画同步校准与浏览器伴侣" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
+          <TextBlock x:Name="CalibrationStatus" Text="未校准（浏览器扩展默认跟随目标延迟）" Style="{StaticResource Subtle}"/>
+        </StackPanel>
+        <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+          <Button Content="校准…" Click="OpenCalibratorClick"/>
+          <Button Content="扩展目录" Click="OpenExtensionFolderClick" ToolTipService.ToolTip="打开配套 Chrome / Edge 扩展所在文件夹"/>
+        </StackPanel>
       </Grid>
     </Border>
   </StackPanel>

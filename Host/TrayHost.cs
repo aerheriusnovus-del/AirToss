@@ -22,7 +22,10 @@ internal sealed class TrayHost : ApplicationContext
     readonly WarmEngineFactory engineFactory;
     readonly WindowsVolumeSync sync;
     readonly CommandServer server;
+    readonly BrowserBridge bridge;
     readonly RouteWatch routes;
+    sealed record BridgeStatus(string app, bool active, string status, string device, int latency_ms, int? calibrated_offset_ms, int effective_delay_ms);
+    volatile BridgeStatus bridgeStatus = new("WinPod", false, "未连接", "", 240, null, 0);
     readonly StudioMixer mixer = new();
     readonly FormsTimer tracking = new() {Interval=1500};
     bool trackingBusy;
@@ -120,6 +123,8 @@ internal sealed class TrayHost : ApplicationContext
         tray.Icon = idle; tray.Text = "WinPod · 未连接"; tray.ContextMenuStrip = trayTrigger; tray.Visible = true;
         tray.MouseClick += (_,e) => {if(e.Button == MouseButtons.Left) OpenWindow();};
         server = new(Dispatch,()=>Post(Quit));
+        UpdateBridgeStatus();
+        bridge = new(() => bridgeStatus, msg => Post(() => journal.Add("提醒", "浏览器同步接口未启动", msg)));
         journal.Add("就绪","WinPod 已就绪", "关闭主窗口后仍可通过托盘或快捷键连接。");
         if (!hotkeyReady) journal.Add("提醒","全局快捷键被占用","可在连接设置中更换组合键。");
         if(mixer.LoadWarning is {} msg)journal.Add("提醒","混音配置已恢复",msg);
@@ -293,6 +298,7 @@ internal sealed class TrayHost : ApplicationContext
                 }
             }
             revision++;
+            UpdateBridgeStatus();
             await sync.UpdateAsync(state,true,state.CaptureEndpointId,true);
         }
         catch(Exception e) { if(!closing) journal.Add("异常","音量监听遇到问题",e.Message); }
@@ -353,7 +359,24 @@ internal sealed class TrayHost : ApplicationContext
             settings.StreamSampleRate,pinName,details ? journal.Events() : journal.Latest(),details ? journal.Samples() : [],revision+journal.Revision,windowHotkey,windowHotkeyReady,last,
             settings.HotkeyToastEnabled,settings.AvoidBusySpeaker,settings.AutoGameLatency,busyDeviceId,busyDeviceName,
             settings.StartAtLogin,settings.AutoConnectOnDiscover,settings.IdleDisconnectEnabled,settings.IdleDisconnectMinutes,
-            settings.IdleDisconnectScheduleOnly,settings.IdleDisconnectStart,settings.IdleDisconnectEnd);
+            settings.IdleDisconnectScheduleOnly,settings.IdleDisconnectStart,settings.IdleDisconnectEnd,settings.CalibratedOffsetMs);
+    }
+
+    void UpdateBridgeStatus()
+    {
+        var s = session.Snapshot;
+        var id = s.Receiver?.Id ?? settings.LastReceiverId ?? "";
+        int targetLatency = settings.Latency(id);
+        int? calibrated = settings.CalibratedOffsetMs;
+        int effective = s.IsActive ? (calibrated ?? targetLatency) : 0;
+        bridgeStatus = new(
+            "WinPod",
+            s.IsActive,
+            Journal.Label(s.State),
+            s.Receiver?.Name ?? settings.LastReceiverName ?? "",
+            targetLatency,
+            calibrated,
+            effective);
     }
     readonly SemaphoreSlim mixerGate=new(1);
     Task<StudioView>? studioRead;
@@ -537,6 +560,23 @@ internal sealed class TrayHost : ApplicationContext
                 PersistSettings();
                 journal.Add("设备", $"已解散立体声对：{group.Name}");
                 break;
+            case "calibration":
+                if (cmd.Value < 0)
+                {
+                    settings.CalibratedOffsetMs = null;
+                    journal.Add("校准", "已清除自定义音画校准偏移");
+                }
+                else if (cmd.Value <= 2000)
+                {
+                    settings.CalibratedOffsetMs = cmd.Value;
+                    journal.Add("校准", $"音画同步校准偏移已设为 {cmd.Value} ms", "配套浏览器扩展将自动同步该延迟。");
+                }
+                else
+                {
+                    throw new ArgumentException("校准偏移范围为 0–2000 ms。");
+                }
+                PersistSettings();
+                break;
             case "route-options":
                 await Audio(()=>mixer.Configure(cmd.Id??"",cmd.Text??""));break;
             case "app-rule":
@@ -559,6 +599,7 @@ internal sealed class TrayHost : ApplicationContext
             default: throw new ArgumentException("未知操作。");
         }
         revision++;
+        UpdateBridgeStatus();
     }
     async Task<string?> AskPin(Receiver receiver,CancellationToken token)
     {
@@ -686,6 +727,7 @@ internal sealed class TrayHost : ApplicationContext
                         options.CustomBufferMs = 120;
                         await session.UpdateSettingsAsync(settings);
                         revision++;
+                        UpdateBridgeStatus();
                         journal.Add("场景", "检测到全屏游戏，已切至游戏模式（120 ms）");
                     }
                 }
@@ -694,6 +736,7 @@ internal sealed class TrayHost : ApplicationContext
                     RestoreGameLatencyInMemory();
                     await session.UpdateSettingsAsync(settings);
                     revision++;
+                    UpdateBridgeStatus();
                     journal.Add("场景", $"已退出全屏游戏，延迟恢复为 {savedLatency} ms");
                 }
             }
@@ -706,7 +749,7 @@ internal sealed class TrayHost : ApplicationContext
     async void Quit()
     {
         if(closing)return;closing=true;wanted=null;
-        server.Dispose(); routes.Dispose(); settle.Dispose();endpointCheck.Dispose();connectAnim.Dispose();gameWatch.Dispose();tracking.Dispose();discovery.Dispose();
+        server.Dispose(); bridge.Dispose(); routes.Dispose(); settle.Dispose();endpointCheck.Dispose();connectAnim.Dispose();gameWatch.Dispose();tracking.Dispose();discovery.Dispose();
         try
         {
             await changes.WaitAsync();

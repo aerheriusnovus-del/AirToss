@@ -13,6 +13,7 @@ public sealed class SettingsTests
             StartAtLogin = true, MuteWhileStreaming = false, AutoConnectOnDiscover = false,
             ForceReconnect = false, MaxReconnectAttempts = 12,
             AvoidBusySpeaker = false, HotkeyToastEnabled = false, AutoGameLatency = true,
+            CalibratedOffsetMs = 215,
             IdleDisconnectEnabled = true, IdleDisconnectMinutes = 25, IdleDisconnectScheduleOnly = false,
             IdleDisconnectStart = "22:30", IdleDisconnectEnd = "06:45",
             UiLanguage = "zh", Theme = "dark",
@@ -240,6 +241,20 @@ public sealed class SettingsTests
         s.StereoGroups.Clear();
         s.StereoGroups.Add(new("pair:ok", "Desk", "pod1", "pod2"));
         Assert.Null(s.Clone().Validate());
+    }
+    [Fact]
+    public void CalibratedOffsetValidationBounds()
+    {
+        var s = new AppSettings { CalibratedOffsetMs = 215 };
+        Assert.Null(s.Validate());
+        s.CalibratedOffsetMs = -1;
+        Assert.NotNull(s.Validate());
+        s.CalibratedOffsetMs = 2001;
+        Assert.NotNull(s.Validate());
+        s.CalibratedOffsetMs = 0;
+        Assert.Null(s.Validate());
+        s.CalibratedOffsetMs = null;
+        Assert.Null(s.Validate());
     }
     private static string NewDirectory() { var path = Path.Combine(Path.GetTempPath(), "airplay-tests", Guid.NewGuid().ToString("N")); Directory.CreateDirectory(path); return path; }
 }

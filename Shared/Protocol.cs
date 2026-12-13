@@ -62,7 +62,8 @@ internal record Panel(
     int IdleDisconnectMinutes = 15,
     bool IdleScheduleOnly = true,
     string IdleStart = "23:00",
-    string IdleEnd = "07:00");
+    string IdleEnd = "07:00",
+    int? CalibratedOffsetMs = null);
 
 internal record Reply(string? Error = null, Panel? State = null, StudioView? Studio = null);
 

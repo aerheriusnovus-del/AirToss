@@ -60,6 +60,11 @@ foreach ($project in 'Host/WinPod.csproj', 'UI/WinPod.Window.csproj') {
     if ($LASTEXITCODE) { exit $LASTEXITCODE }
 }
 
+$extensionSource = Join-Path $PSScriptRoot 'BrowserExtension'
+if (Test-Path -LiteralPath $extensionSource) {
+    Copy-Item -LiteralPath $extensionSource -Destination (Join-Path $Output 'BrowserExtension') -Recurse -Force
+}
+
 $release = Join-Path $PSScriptRoot 'dist'
 if ((Get-Item -LiteralPath $Output).FullName.TrimEnd('\') -eq $release) {
     & (Join-Path $PSScriptRoot 'Sync-DesktopShortcut.ps1')

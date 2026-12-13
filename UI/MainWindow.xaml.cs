@@ -412,7 +412,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             Mark.IsEnabled = LogMark.IsEnabled = state.Active;
             SyncLatency();
 
-            var optionState = $"{state.Hotkey}/{state.WindowHotkey}/{state.HotkeyReady}/{state.WindowHotkeyReady}/{state.Reconnect}/{state.Standby}/{state.Rate}/{state.HotkeyToast}/{state.AvoidBusy}/{state.AutoGameLatency}/{state.StartAtLogin}/{state.AutoConnect}/{state.IdleDisconnect}/{state.IdleDisconnectMinutes}/{state.IdleScheduleOnly}/{state.IdleStart}/{state.IdleEnd}";
+            var optionState = $"{state.Hotkey}/{state.WindowHotkey}/{state.HotkeyReady}/{state.WindowHotkeyReady}/{state.Reconnect}/{state.Standby}/{state.Rate}/{state.HotkeyToast}/{state.AvoidBusy}/{state.AutoGameLatency}/{state.StartAtLogin}/{state.AutoConnect}/{state.IdleDisconnect}/{state.IdleDisconnectMinutes}/{state.IdleScheduleOnly}/{state.IdleStart}/{state.IdleEnd}/{state.CalibratedOffsetMs}";
             if (optionState != optionsKey)
             {
                 optionsKey = optionState;
@@ -430,6 +430,9 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
                 if (TimeSpan.TryParse(state.IdleStart, out var startSpan)) IdleStartTime.Time = startSpan;
                 if (TimeSpan.TryParse(state.IdleEnd, out var endSpan)) IdleEndTime.Time = endSpan;
                 SyncIdleScheduleUi();
+                CalibrationStatus.Text = state.CalibratedOffsetMs is int cal
+                    ? $"已校准：{cal} ms（已向配套浏览器扩展同步，清除后跟随目标延迟）"
+                    : "未校准（浏览器扩展默认跟随目标延迟）";
                 Rate.SelectedIndex = state.Rate == "48000" ? 1 : 0;
                 if (!state.HotkeyReady)
                 {
@@ -602,6 +605,59 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             }
             var payload = new StereoPairPayload(name.Text.Trim(), left.Id, right.Id);
             await Act(new Command("stereo-add", Text: JsonSerializer.Serialize(payload)));
+        }
+    }
+
+    async void OpenCalibratorClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            int targetMs = panel?.Latency ?? 240;
+            int initialMs = panel?.CalibratedOffsetMs ?? targetMs;
+            var outcome = await SyncCalibratorDialog.ShowAsync(
+                Root.XamlRoot,
+                Root.RequestedTheme,
+                initialMs,
+                panel?.CalibratedOffsetMs,
+                targetMs,
+                panel?.Active == true);
+            if (outcome.Clear)
+            {
+                await Act(new Command("calibration", Value: -1));
+            }
+            else if (outcome.Save)
+            {
+                await Act(new Command("calibration", Value: outcome.OffsetMs));
+            }
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex.Message);
+        }
+    }
+
+    void OpenExtensionFolderClick(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var parent = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
+            var published = Path.Combine(parent, "BrowserExtension");
+            var source = Path.GetFullPath(Path.Combine(parent, "..", "..", "..", "BrowserExtension"));
+            var repoFallback = Path.GetFullPath(Path.Combine(parent, "..", "BrowserExtension"));
+            var target = Directory.Exists(published) ? published
+                : Directory.Exists(repoFallback) ? repoFallback
+                : Directory.Exists(source) ? source
+                : null;
+            if (target == null)
+            {
+                ShowError("未找到 BrowserExtension 扩展目录，请重新构建完整发布包。");
+                return;
+            }
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", target) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex.Message);
         }
     }
 
