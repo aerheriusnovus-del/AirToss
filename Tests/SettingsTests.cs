@@ -11,7 +11,9 @@ public sealed class SettingsTests
         var source = new AppSettings
         {
             StartAtLogin = true, MuteWhileStreaming = false, AutoConnectOnDiscover = false,
-            ForceReconnect = false, MaxReconnectAttempts = 12, UiLanguage = "zh", Theme = "dark",
+            ForceReconnect = false, MaxReconnectAttempts = 12,
+            AvoidBusySpeaker = false, HotkeyToastEnabled = false, AutoGameLatency = true,
+            UiLanguage = "zh", Theme = "dark",
             StreamSampleRate = "48000",
             LatencyMode = "custom", CustomBufferMs = 650, StandbyEnabled = true,
             StandbySilenceSeconds = 22, CaptureMode = "endpoint", CaptureEndpoint = "b",

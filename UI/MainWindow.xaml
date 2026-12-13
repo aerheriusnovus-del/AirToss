@@ -357,6 +357,21 @@
         </StackPanel>
       </Grid>
     </Border>
+    <Border Style="{StaticResource Card}">
+      <Grid ColumnSpacing="12">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <FontIcon Glyph="&#xE7E7;" FontSize="19" Width="24" IsTextScaleFactorEnabled="False" VerticalAlignment="Center"/>
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+          <TextBlock Text="快捷键系统弹窗提示" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
+          <TextBlock Text="使用快捷键连接或断开时在右下角显示系统通知。" Style="{StaticResource Subtle}"/>
+        </StackPanel>
+        <ToggleSwitch Grid.Column="2" x:Name="HotkeyToast" MinWidth="0" AutomationProperties.Name="快捷键系统弹窗提示"/>
+      </Grid>
+    </Border>
   </StackPanel>
   <StackPanel Spacing="4">
     <TextBlock Text="音频传输" Style="{ThemeResource BodyStrongTextBlockStyle}" Margin="0,6,0,2"/>
@@ -405,6 +420,36 @@
           <TextBlock Text="长时间没有音频时显示待机。" Style="{StaticResource Subtle}"/>
         </StackPanel>
         <ToggleSwitch Grid.Column="2" x:Name="Standby" MinWidth="0" AutomationProperties.Name="长时间无声时显示待机"/>
+      </Grid>
+    </Border>
+    <Border Style="{StaticResource Card}">
+      <Grid ColumnSpacing="12">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <FontIcon Glyph="&#xE8D6;" FontSize="19" Width="24" IsTextScaleFactorEnabled="False" VerticalAlignment="Center"/>
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+          <TextBlock Text="音箱占用自动避让" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
+          <TextBlock Text="检测到其他设备正在播放时自动避让并询问，不强行抢占。" Style="{StaticResource Subtle}"/>
+        </StackPanel>
+        <ToggleSwitch Grid.Column="2" x:Name="AvoidBusy" MinWidth="0" AutomationProperties.Name="音箱占用自动避让"/>
+      </Grid>
+    </Border>
+    <Border Style="{StaticResource Card}">
+      <Grid ColumnSpacing="12">
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <FontIcon Glyph="&#xE7FC;" FontSize="19" Width="24" IsTextScaleFactorEnabled="False" VerticalAlignment="Center"/>
+        <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+          <TextBlock Text="全屏游戏自动低延迟" Style="{ThemeResource BodyStrongTextBlockStyle}" TextWrapping="Wrap"/>
+          <TextBlock Text="进入全屏游戏时自动切至 120 ms，退出后恢复原延迟。" Style="{StaticResource Subtle}"/>
+        </StackPanel>
+        <ToggleSwitch Grid.Column="2" x:Name="AutoGameLatency" MinWidth="0" AutomationProperties.Name="全屏游戏自动低延迟"/>
       </Grid>
     </Border>
   </StackPanel>

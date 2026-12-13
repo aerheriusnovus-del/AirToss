@@ -10,7 +10,7 @@ internal sealed class TrayPanel : UserControl
     internal static Color Accent => SystemInformation.HighContrast ? SystemColors.HotTrack : Color.FromArgb(26, 104, 173);
     internal static Color Track => SystemInformation.HighContrast ? SystemColors.ControlDark : Color.FromArgb(221, 221, 225);
     static readonly (int Ms, string Label, string Glyph)[] Presets =
-        [(120, "低延迟", "\uE945"), (180, "平衡", "\uE9E9"), (240, "日常", "\uE8D6"), (300, "大缓冲", "\uE81C")];
+        [(120, "游戏 · 低延迟", "\uE7FC"), (180, "观影 · 均衡", "\uE714"), (240, "听歌 · 日常", "\uE8D6"), (300, "稳妥 · 大缓冲", "\uE81C")];
 
     readonly Font body, emphasis, small, symbols;
     readonly int dpi;

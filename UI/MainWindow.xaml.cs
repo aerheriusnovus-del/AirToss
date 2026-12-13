@@ -399,13 +399,16 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             Mark.IsEnabled = LogMark.IsEnabled = state.Active;
             SyncLatency();
 
-            var optionState = $"{state.Hotkey}/{state.WindowHotkey}/{state.HotkeyReady}/{state.WindowHotkeyReady}/{state.Reconnect}/{state.Standby}/{state.Rate}";
+            var optionState = $"{state.Hotkey}/{state.WindowHotkey}/{state.HotkeyReady}/{state.WindowHotkeyReady}/{state.Reconnect}/{state.Standby}/{state.Rate}/{state.HotkeyToast}/{state.AvoidBusy}/{state.AutoGameLatency}";
             if (optionState != optionsKey)
             {
                 optionsKey = optionState;
                 ShowChords();
                 Reconnect.IsOn = state.Reconnect;
                 Standby.IsOn = state.Standby;
+                HotkeyToast.IsOn = state.HotkeyToast;
+                AvoidBusy.IsOn = state.AvoidBusy;
+                AutoGameLatency.IsOn = state.AutoGameLatency;
                 Rate.SelectedIndex = state.Rate == "48000" ? 1 : 0;
                 if (!state.HotkeyReady)
                 {
@@ -496,7 +499,12 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
 
     async void SaveOptions(object sender, RoutedEventArgs e)
     {
-        int flags = (Reconnect.IsOn == true ? 1 : 0) | (Standby.IsOn == true ? 2 : 0);
+        int flags = 256
+            | (Reconnect.IsOn == true ? 1 : 0)
+            | (Standby.IsOn == true ? 2 : 0)
+            | (HotkeyToast.IsOn == true ? 4 : 0)
+            | (AvoidBusy.IsOn == true ? 8 : 0)
+            | (AutoGameLatency.IsOn == true ? 16 : 0);
         await Act(new Command("options", Value: flags, Text: Rate.SelectedIndex == 1 ? "48000" : "44100"));
     }
 

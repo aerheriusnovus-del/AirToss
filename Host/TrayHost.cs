@@ -29,13 +29,18 @@ internal sealed class TrayHost : ApplicationContext
     string? lastTrackingError;
     readonly FormsTimer settle = new() {Interval = 300};
     readonly FormsTimer endpointCheck = new() {Interval = 1000};
+    readonly FormsTimer connectAnim = new() {Interval = 220};
+    readonly FormsTimer gameWatch = new() {Interval = 2500};
     readonly SemaphoreSlim changes = new(1);
     readonly TrayMenu menu;
     readonly ContextMenuStrip trayTrigger = new();
     AppSettings settings;
     IReadOnlyList<Receiver> found = [];
     string? wanted, source, pinName, lastOwnReceiverId, busyDeviceId, busyDeviceName;
-    DateTime lastOwnDisconnectUtc;
+    string? preGameReceiverId, preGameRecMode;
+    int? preGameRecMs, preGameTargetLatency;
+    bool preGameHadRecEntry, connectAnimPhase, checkingGame;
+    DateTime lastOwnDisconnectUtc, lastHotkeyUtc;
     TaskCompletionSource<string?>? pendingPin;
     Process? ui;
     string hotkey, windowHotkey;
@@ -59,7 +64,15 @@ internal sealed class TrayHost : ApplicationContext
             ? settings.Extra["windowShortcut"].GetString() ?? "" : "3:87";
         hotkeyReady = window.SetHotkey(1,hotkey);
         windowHotkeyReady = window.SetHotkey(2,windowHotkey);
-        window.Pressed += id => {if(id==1)Run(new("toggle"));else OpenWindow();};
+        window.Pressed += id => {
+            if(id==1) { lastHotkeyUtc = DateTime.UtcNow; Run(new("toggle")); }
+            else OpenWindow();
+        };
+        connectAnim.Tick += (_, _) => {
+            connectAnimPhase = !connectAnimPhase;
+            tray.Icon = connectAnimPhase ? playing : idle;
+        };
+        gameWatch.Tick += (_, _) => _ = CheckGameModeAsync();
         var profile=Path.Combine(AppPaths.DataDirectory,"engine-profile");
         var legacy=Path.Combine(profile,"AirFlash","native-credentials");
         var current=Path.Combine(profile,"WinPod","native-credentials");
@@ -91,7 +104,7 @@ internal sealed class TrayHost : ApplicationContext
         sync = new(audio,(id,value) => session.SetDeviceVolumeAsync(id,value,100,true));
         menu = new(() => Snapshot(false), Run, OpenWindow, () => OpenWindow(true), Quit);
         sync.TargetChanged += () => Post(() => { revision++; menu.RefreshIfVisible(); });
-        session.Ended += state => Post(async ()=>{await changes.WaitAsync();try{if(ReferenceEquals(state,session.Snapshot))await Audio(mixer.Disconnect);}catch(Exception e){journal.Add("提醒","无法恢复电脑输出",e.Message);}finally{changes.Release();}});
+        session.Ended += state => Post(async ()=>{await changes.WaitAsync();try{if(ReferenceEquals(state,session.Snapshot)){RestoreGameLatencyInMemory();gameWatch.Stop();await Audio(mixer.Disconnect);}}catch(Exception e){journal.Add("提醒","无法恢复电脑输出",e.Message);}finally{changes.Release();}});
         session.Changed += state => Post(() => Observe(state));
         discovery.Changed += list => Post(() => Catalog(list));
         discovery.Failed += message => Post(() => journal.Add("提醒","暂时无法发现音箱",message));
@@ -147,7 +160,7 @@ internal sealed class TrayHost : ApplicationContext
         found = list; revision++;
         if (list.FirstOrDefault(r=>r.Id==settings.LastReceiverId) is {} last && RememberReceiver(last))
         {
-            try { store.Save(settings); }
+            try { PersistSettings(); }
             catch (Exception e) when(e is IOException or UnauthorizedAccessException)
             { journal.Add("提醒","暂时无法保存音箱的展示信息",e.Message); }
         }
@@ -165,22 +178,47 @@ internal sealed class TrayHost : ApplicationContext
             if(trayState != state.State)
             {
                 trayState = state.State;
-                tray.Icon = state.IsActive ? playing : idle;
+                bool animating = state.State is PlaybackState.Connecting or PlaybackState.Pairing;
+                if (animating)
+                {
+                    if (!connectAnim.Enabled) { connectAnimPhase = true; tray.Icon = playing; connectAnim.Start(); }
+                }
+                else
+                {
+                    connectAnim.Stop();
+                    tray.Icon = state.IsActive ? playing : idle;
+                }
                 tray.Text = "WinPod · " + Journal.Label(state.State);
+                bool recentHotkey = (DateTime.UtcNow - lastHotkeyUtc).TotalSeconds < 15;
                 if (state.State == PlaybackState.Streaming)
                 {
                     busyDeviceId = busyDeviceName = null;
+                    if (recentHotkey)
+                    {
+                        NotifyHotkey($"已连接到 {state.Receiver?.Name ?? "HomePod"}");
+                        lastHotkeyUtc = default;
+                    }
                 }
-                else if (state.State == PlaybackState.Error && state.Diagnostics?.LastFault?.Code == "speaker_busy" && state.Receiver is { } busyReceiver)
+                else if (state.State == PlaybackState.Error)
                 {
-                    wanted = source = null;
-                    busyDeviceId = busyReceiver.Id;
-                    busyDeviceName = busyReceiver.Name;
-                    journal.Add("避让", $"{busyReceiver.Name} 正在被其他设备使用", "音箱回传正在播放，已自动避让。");
-                    tray.ShowBalloonTip(3000, "WinPod", $"{busyReceiver.Name} 正被其他设备播放，已自动避让", ToolTipIcon.Info);
+                    if (state.Diagnostics?.LastFault?.Code == "speaker_busy" && state.Receiver is { } busyReceiver)
+                    {
+                        wanted = source = null;
+                        busyDeviceId = busyReceiver.Id;
+                        busyDeviceName = busyReceiver.Name;
+                        journal.Add("避让", $"{busyReceiver.Name} 正在被其他设备使用", "音箱回传正在播放，已自动避让。");
+                        if (recentHotkey) NotifyHotkey($"{busyReceiver.Name} 正被其他设备播放，已自动避让");
+                        else tray.ShowBalloonTip(3000, "WinPod", $"{busyReceiver.Name} 正被其他设备播放，已自动避让", ToolTipIcon.Info);
+                    }
+                    else if (recentHotkey)
+                    {
+                        NotifyHotkey($"连接失败：{state.Message}", ToolTipIcon.Warning);
+                    }
+                    lastHotkeyUtc = default;
                 }
                 menu.RefreshIfVisible();
             }
+            gameWatch.Enabled = settings.AutoGameLatency && state.IsActive;
             endpointCheck.Enabled = state.IsActive;
             revision++;
             await sync.UpdateAsync(state,true,state.CaptureEndpointId,true);
@@ -279,15 +317,24 @@ internal sealed class TrayHost : ApplicationContext
         {
             case "toggle" when state.IsActive || wanted != null && state.State == PlaybackState.Connecting:
             case "stop":
+                bool wasHotkeyDisconnect = cmd.Action == "toggle" && (DateTime.UtcNow - lastHotkeyUtc).TotalSeconds < 2;
+                string? disconnectedName = state.Receiver?.Name;
                 if (state.Receiver is { } stoppedReceiver)
                 {
                     lastOwnReceiverId = stoppedReceiver.Id;
                     lastOwnDisconnectUtc = DateTime.UtcNow;
                 }
+                RestoreGameLatencyInMemory();
+                gameWatch.Stop();
                 wanted = source = busyDeviceId = busyDeviceName = null;
                 await session.StopAsync();
                 await sync.UpdateAsync(session.Snapshot,true,null,true);
                 await Audio(mixer.Disconnect);
+                if (wasHotkeyDisconnect)
+                {
+                    NotifyHotkey($"已断开 {disconnectedName ?? "HomePod"}");
+                    lastHotkeyUtc = default;
+                }
                 break;
             case "dismiss-busy":
                 busyDeviceId = busyDeviceName = null;
@@ -309,11 +356,15 @@ internal sealed class TrayHost : ApplicationContext
                     journal.Add("避让", $"{receiver.Name} 正在被其他设备使用", "已自动避让，如需接管可在主窗口确认。");
                     if (cmd.Action == "toggle")
                     {
-                        tray.ShowBalloonTip(3000, "WinPod", $"{receiver.Name} 正被其他设备播放，已自动避让", ToolTipIcon.Info);
+                        NotifyHotkey($"{receiver.Name} 正被其他设备播放，已自动避让");
+                        lastHotkeyUtc = default;
                     }
                     break;
                 }
                 busyDeviceId = busyDeviceName = null;
+                bool wasHotkeyConnect = cmd.Action == "toggle" && (DateTime.UtcNow - lastHotkeyUtc).TotalSeconds < 2;
+                if (!connectAnim.Enabled) { connectAnimPhase = true; tray.Icon = playing; connectAnim.Start(); }
+                if (wasHotkeyConnect) NotifyHotkey($"正在连接 {receiver.Name}…");
                 if(recovery) journal.Add("恢复",cmd.Text!);
                 await audio.RecoverIfNeededAsync();
                 await Audio(() => mixer.Connect(trackImmediately: false));
@@ -324,33 +375,45 @@ internal sealed class TrayHost : ApplicationContext
                 source = RouteWatch.Source(receiver.Address);
                 try {if(cmd.Action == "pair") await session.PairAsync(receiver,settings,AskPin);
                 else await session.StartAsync(receiver,settings,forceTakeover);}
-                catch{wanted=null;await Audio(mixer.Disconnect);throw;}
+                catch{connectAnim.Stop();tray.Icon=idle;wanted=null;await Audio(mixer.Disconnect);throw;}
                 if (mixer.NeedsTracking) _ = TrackAfterConnectAsync();
-                if (RememberReceiver(receiver) || captureChanged) store.Save(settings);
+                if (RememberReceiver(receiver) || captureChanged) PersistSettings();
                 break;
             case "manual":
                 if (!IPAddress.TryParse(cmd.Text,out var address) || address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork || cmd.Value is <1 or >65535) throw new ArgumentException("请输入有效的音箱 IPv4 地址和端口。");
                 string manualId = $"manual:{address}:{cmd.Value}";
                 if(!settings.ManualReceivers.Any(r=>r.Id==manualId))
                     settings.ManualReceivers.Add(new(manualId,cmd.Id?.Trim() is {Length:>0} label ? label : "手动音箱",address.ToString(),cmd.Value));
-                store.Save(settings); break;
+                PersistSettings(); break;
             case "forget":
                 var item = settings.ManualReceivers.FirstOrDefault(m=>m.Id==cmd.Id);
-                if(item != null){settings.ManualReceivers.Remove(item);store.Save(settings);} break;
+                if(item != null){settings.ManualReceivers.Remove(item);PersistSettings();} break;
             case "latency":
                 if(cmd.Value is <0 or >2000) throw new ArgumentException("目标延迟范围为 0–2000 ms。");
+                ClearGameLatencyOverride();
                 var targetId = cmd.Id ?? state.Receiver?.Id ?? settings.LastReceiverId;
                 settings.LatencyMode="custom"; settings.CustomBufferMs=cmd.Value;
                 if(targetId != null){var options=settings.Options(targetId);options.LatencyMode="custom"; options.CustomBufferMs=cmd.Value;}
-                store.Save(settings);
+                PersistSettings();
                 if(state.IsActive) await session.UpdateSettingsAsync(settings);
                 journal.Add("设置",$"目标延迟已设为 {cmd.Value} ms","实际出声延迟需通过声学测量。"); break;
             case "options":
                 if(cmd.Text is not ("44100" or "48000")) throw new ArgumentException("采样率无效。");
                 settings.StreamSampleRate=cmd.Text;
                 settings.ForceReconnect=(cmd.Value & 1)!=0; settings.StandbyEnabled=(cmd.Value & 2)!=0;
-                store.Save(settings);
-                if(state.IsActive) await session.UpdateSettingsAsync(settings);
+                if ((cmd.Value & 256) != 0)
+                {
+                    settings.HotkeyToastEnabled = (cmd.Value & 4) != 0;
+                    settings.AvoidBusySpeaker = (cmd.Value & 8) != 0;
+                    settings.AutoGameLatency = (cmd.Value & 16) != 0;
+                }
+                if (!settings.AutoGameLatency && preGameReceiverId != null)
+                {
+                    RestoreGameLatencyInMemory();
+                }
+                gameWatch.Enabled = settings.AutoGameLatency && session.Snapshot.IsActive;
+                PersistSettings();
+                if(session.Snapshot.IsActive) await session.UpdateSettingsAsync(settings);
                 break;
             case "route-options":
                 await Audio(()=>mixer.Configure(cmd.Id??"",cmd.Text??""));break;
@@ -370,7 +433,7 @@ internal sealed class TrayHost : ApplicationContext
                 }
                 if(show){windowHotkey=key;windowHotkeyReady=true;}else{hotkey=key;hotkeyReady=true;}
                 settings.Extra??=new();settings.Extra[show?"windowShortcut":"shortcut"]=JsonSerializer.SerializeToElement(key);
-                store.Save(settings);break;
+                PersistSettings();break;
             default: throw new ArgumentException("未知操作。");
         }
         revision++;
@@ -408,19 +471,108 @@ internal sealed class TrayHost : ApplicationContext
         catch (Exception e) { Post(() => journal.Add("提醒", "程序音频路由需要检查", e.Message)); }
     }
 
+    void NotifyHotkey(string text, ToolTipIcon icon = ToolTipIcon.Info)
+    {
+        if (settings.HotkeyToastEnabled)
+        {
+            tray.ShowBalloonTip(2200, "WinPod", text, icon);
+        }
+    }
+
+    void ClearGameLatencyOverride()
+    {
+        preGameReceiverId = preGameRecMode = null;
+        preGameRecMs = preGameTargetLatency = null;
+        preGameHadRecEntry = false;
+    }
+
+    void RestoreGameLatencyInMemory()
+    {
+        if (preGameReceiverId is not { } id) return;
+        if (!preGameHadRecEntry) settings.Receivers.Remove(id);
+        else if (settings.Receivers.TryGetValue(id, out var ro))
+        {
+            ro.LatencyMode = preGameRecMode;
+            ro.CustomBufferMs = preGameRecMs;
+        }
+        ClearGameLatencyOverride();
+    }
+
+    void PersistSettings()
+    {
+        if (preGameReceiverId is null)
+        {
+            store.Save(settings);
+            return;
+        }
+        var persisted = settings.Clone();
+        if (!preGameHadRecEntry) persisted.Receivers.Remove(preGameReceiverId);
+        else if (persisted.Receivers.TryGetValue(preGameReceiverId, out var ro))
+        {
+            ro.LatencyMode = preGameRecMode;
+            ro.CustomBufferMs = preGameRecMs;
+        }
+        store.Save(persisted);
+    }
+
+    async Task CheckGameModeAsync()
+    {
+        if (checkingGame || closing || !settings.AutoGameLatency || !session.Snapshot.IsActive) return;
+        checkingGame = true;
+        try
+        {
+            if (SHQueryUserNotificationState(out var qstate) != 0) return;
+            bool inFullscreenGame = qstate == 3;
+            await changes.WaitAsync();
+            try
+            {
+                if (closing || !settings.AutoGameLatency || !session.Snapshot.IsActive) return;
+                if (inFullscreenGame && preGameReceiverId == null && session.Snapshot.Receiver is { } activeReceiver)
+                {
+                    int current = settings.Latency(activeReceiver.Id);
+                    if (current > 120)
+                    {
+                        preGameReceiverId = activeReceiver.Id;
+                        preGameTargetLatency = current;
+                        preGameHadRecEntry = settings.Receivers.TryGetValue(activeReceiver.Id, out var existing);
+                        preGameRecMode = existing?.LatencyMode;
+                        preGameRecMs = existing?.CustomBufferMs;
+                        var options = settings.Options(activeReceiver.Id);
+                        options.LatencyMode = "custom";
+                        options.CustomBufferMs = 120;
+                        await session.UpdateSettingsAsync(settings);
+                        revision++;
+                        journal.Add("场景", "检测到全屏游戏，已切至游戏模式（120 ms）");
+                    }
+                }
+                else if (!inFullscreenGame && preGameTargetLatency is int savedLatency && preGameReceiverId != null)
+                {
+                    RestoreGameLatencyInMemory();
+                    await session.UpdateSettingsAsync(settings);
+                    revision++;
+                    journal.Add("场景", $"已退出全屏游戏，延迟恢复为 {savedLatency} ms");
+                }
+            }
+            finally { changes.Release(); }
+        }
+        catch (Exception e) { if (!closing) journal.Add("提醒", "全屏游戏低延迟切换失败", e.Message); }
+        finally { checkingGame = false; }
+    }
+
     async void Quit()
     {
         if(closing)return;closing=true;wanted=null;
-        server.Dispose(); routes.Dispose(); settle.Dispose();endpointCheck.Dispose();tracking.Dispose();discovery.Dispose();
+        server.Dispose(); routes.Dispose(); settle.Dispose();endpointCheck.Dispose();connectAnim.Dispose();gameWatch.Dispose();tracking.Dispose();discovery.Dispose();
         try
         {
             await changes.WaitAsync();
-            try{await session.StopAsync();await sync.DisposeAsync();await session.DisposeAsync();await engineFactory.DisposeAsync();try{await Audio(mixer.Shutdown);}finally{await audio.DisposeAsync();}}
+            try{RestoreGameLatencyInMemory();await session.StopAsync();await sync.DisposeAsync();await session.DisposeAsync();await engineFactory.DisposeAsync();try{await Audio(mixer.Shutdown);}finally{await audio.DisposeAsync();}}
             finally{changes.Release();}
             if(ui is {HasExited:false}) ui.CloseMainWindow();
         }
         finally{tray.Visible=false;tray.Dispose();trayTrigger.Dispose();menu.Dispose();window.Dispose();idle.Dispose();playing.Dispose();ui?.Dispose();ExitThread();}
     }
+    [DllImport("shell32.dll")] static extern int SHQueryUserNotificationState(out int state);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr hwnd);
     [DllImport("user32.dll")] static extern bool PostMessage(IntPtr hwnd,uint message,nint w,nint l);
     [DllImport("user32.dll")] static extern bool ShowWindow(IntPtr hwnd,int command);

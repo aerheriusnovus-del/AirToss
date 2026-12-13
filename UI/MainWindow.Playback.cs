@@ -11,6 +11,7 @@ namespace WinPod.UI;
 public sealed partial class MainWindow
 {
     static readonly string[] PageNames=["播放","设备","运行记录","声音路由","个性化","设置"];
+    static readonly string[] PresetScenes=["游戏","观影","听歌","稳妥"];
     readonly DispatcherTimer latencyTimer=new(){Interval=TimeSpan.FromMilliseconds(350)};
     (string? Id,int Value)? pendingLatency, sendingLatency;
     bool paintingLatency,draggingLatency;
@@ -72,9 +73,11 @@ public sealed partial class MainWindow
         for(int i=0;i<Presets.Length;i++)
         {
             int value=Presets[i];
-            var button=new ToggleButton{Content=$"{value} ms",Tag=value,FontSize=12,MinWidth=0,
+            string scene=PresetScenes[i];
+            var button=new ToggleButton{Content=$"{scene} {value}",Tag=value,FontSize=12,MinWidth=0,
                 Padding=new Thickness(2,2,2,2),HorizontalAlignment=HorizontalAlignment.Stretch};
             AutomationProperties.SetName(button,$"{value} ms");
+            ToolTipService.SetToolTip(button,$"{scene}模式（{value} ms）");
             button.Click+=ChoosePreset;
             Grid.SetColumn(button,i);LatencyPresets.Children.Add(button);
         }
