@@ -25,7 +25,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
     readonly string placement = Path.Combine(Wire.Profile, "window-wide.json");
 
     Panel? panel;
-    bool rendering, refreshing, volumeSending, pinDialog, closed;
+    bool rendering, refreshing, volumeSending, pinDialog, busyDialog, closed;
     int? pendingVolume;
     long historyRevision = -1;
     string? optionsKey, speakerKey;
@@ -355,7 +355,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         {
             var prev = panel;
             panel = state;
-            var key = string.Join("|", state.Devices.Select(d => d.Id + "=" + d.Name + "=" + d.Model + "=" + d.Latency));
+            var key = string.Join("|", state.Devices.Select(d => $"{d.Id}={d.Name}={d.Model}={d.Latency}={d.Busy}"));
             if (speakerKey != key || prev?.Current != state.Current)
             {
                 var selected = Selected?.Id;
@@ -372,7 +372,9 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
                 ? "音箱已连接。断开后可以切换播放设备。"
                 : state.Devices.Length == 0
                     ? "请确认音箱与电脑位于同一局域网，也可以手动添加地址。"
-                    : $"发现 {state.Devices.Length} 台设备，选定后即可连接。";
+                    : Selected is { Busy: true }
+                        ? $"{Selected.Name} 当前正被其他设备占用，点击连接时将先询问是否接管。"
+                        : $"发现 {state.Devices.Length} 台设备，选定后即可连接。";
 
             Status.Text = state.Status;
             Light.Fill = new SolidColorBrush(state.Active ? Color.FromArgb(255, 47, 174, 148) : Colors.Gray);
@@ -427,6 +429,10 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             if (state.PinDevice != null && !pinDialog)
             {
                 _ = ShowPin(state.PinDevice);
+            }
+            if (state.BusyDeviceId != null && !busyDialog)
+            {
+                _ = ShowBusyPrompt(state.BusyDeviceId, state.BusyDeviceName ?? "HomePod");
             }
         }
         finally
@@ -545,6 +551,41 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         finally
         {
             pinDialog = false;
+        }
+    }
+
+    async Task ShowBusyPrompt(string id, string name)
+    {
+        busyDialog = true;
+        try
+        {
+            var dialog = new ContentDialog
+            {
+                Title = "音箱正在被其他设备使用",
+                Content = $"{name} 当前正在播放其他设备的音频，WinPod 已自动避让。是否接管播放？",
+                PrimaryButtonText = "接管播放",
+                CloseButtonText = "保持避让",
+                XamlRoot = Root.XamlRoot,
+                RequestedTheme = Root.RequestedTheme
+            };
+            var result = await dialog.ShowAsync();
+            await Act(new Command("dismiss-busy"), false);
+            if (result == ContentDialogResult.Primary)
+            {
+                await Act(new Command("connect", id, Value: 1));
+            }
+            else
+            {
+                await Refresh();
+            }
+        }
+        catch (Exception e)
+        {
+            ShowError(e.Message);
+        }
+        finally
+        {
+            busyDialog = false;
         }
     }
 

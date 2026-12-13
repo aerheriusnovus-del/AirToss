@@ -8,7 +8,7 @@ using System.Text.Json;
 namespace WinPod;
 
 internal record Command(string Action, string? Id = null, int Value = 0, string? Text = null);
-internal record Device(string Id, string Name, int Latency, string Model = "");
+internal record Device(string Id, string Name, int Latency, string Model = "", bool Busy = false);
 internal record Entry(DateTime Time, string Kind, string Summary, string Details);
 internal record Sample(DateTime Time, double? LocalMs, double? NetworkMs, long? Underruns, long? Expired);
 
@@ -32,7 +32,12 @@ internal record Panel(
     long Revision,
     string WindowHotkey = "",
     bool WindowHotkeyReady = false,
-    Device? LastDevice = null);
+    Device? LastDevice = null,
+    bool HotkeyToast = true,
+    bool AvoidBusy = true,
+    bool AutoGameLatency = false,
+    string? BusyDeviceId = null,
+    string? BusyDeviceName = null);
 
 internal record Reply(string? Error = null, Panel? State = null, StudioView? Studio = null);
 

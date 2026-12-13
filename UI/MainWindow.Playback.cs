@@ -111,8 +111,9 @@ public sealed partial class MainWindow
         EditSpeaker.IsEnabled=device!=null;
         AutomationProperties.SetName(SpeakerPhoto,product.Name+" "+finish?.Name);
         var sampleRate=state.Rate=="48000"?"48 kHz":"44.1 kHz";
+        var busyNote=!state.Active && device?.Busy==true?" · 正被占用":"";
         OutputLabel.Text=device==null?"前往设备页选择局域网音箱":product.Name+"  ·  "+
-            (state.Active?"AirPlay  ·  "+sampleRate:state.Status);
+            (state.Active?"AirPlay  ·  "+sampleRate:state.Status+busyNote);
     }
     async void EditPortrait(object sender,RoutedEventArgs e)
     {

@@ -42,6 +42,12 @@ public sealed class AppSettings : ObservableObject
     public bool ForceReconnect { get => _ForceReconnect; set => Set(ref _ForceReconnect, value); }
     private int _MaxReconnectAttempts = 5;
     public int MaxReconnectAttempts { get => _MaxReconnectAttempts; set => Set(ref _MaxReconnectAttempts, value); }
+    private bool _AvoidBusySpeaker = true;
+    public bool AvoidBusySpeaker { get => _AvoidBusySpeaker; set => Set(ref _AvoidBusySpeaker, value); }
+    private bool _HotkeyToastEnabled = true;
+    public bool HotkeyToastEnabled { get => _HotkeyToastEnabled; set => Set(ref _HotkeyToastEnabled, value); }
+    private bool _AutoGameLatency = false;
+    public bool AutoGameLatency { get => _AutoGameLatency; set => Set(ref _AutoGameLatency, value); }
     // Retired layout preferences always use the compact panel defaults.
     public bool ShowWiderVolume { get => false; set { } }
     public bool ShowStreamingModes { get => true; set { } }
@@ -116,7 +122,9 @@ public sealed class AppSettings : ObservableObject
         SyncWindowsVolume = source.SyncWindowsVolume;
         WindowsMasterVolume = source.WindowsMasterVolume;
         AutoConnectOnDiscover = source.AutoConnectOnDiscover; ForceReconnect = source.ForceReconnect;
-        MaxReconnectAttempts = source.MaxReconnectAttempts; UiLanguage = source.UiLanguage; Theme = source.Theme;
+        MaxReconnectAttempts = source.MaxReconnectAttempts; AvoidBusySpeaker = source.AvoidBusySpeaker;
+        HotkeyToastEnabled = source.HotkeyToastEnabled; AutoGameLatency = source.AutoGameLatency;
+        UiLanguage = source.UiLanguage; Theme = source.Theme;
         StreamSampleRate = source.StreamSampleRate;
         LatencyMode = source.LatencyMode; CustomBufferMs = source.CustomBufferMs;
         StandbyEnabled = source.StandbyEnabled; StandbySilenceSeconds = source.StandbySilenceSeconds;

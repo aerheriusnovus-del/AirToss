@@ -155,6 +155,12 @@ impl Drop for NtpServer {
         }
     }
 }
+pub const RECEIVER_SESSION_ACTIVE_FLAG: u64 = 1u64 << 17;
+
+pub fn is_receiver_busy(flags: u64) -> bool {
+    (flags & RECEIVER_SESSION_ACTIVE_FLAG) != 0
+}
+
 struct Member {
     peer: Peer,
     conn: std::sync::Arc<std::sync::Mutex<Connection>>,
@@ -185,9 +191,23 @@ impl Member {
         emit(json!({"event":"phase","host":peer.host,"phase":"info"}));
         let info = conn.request("GET", "/info", &[], &[])?.plist()?;
         let capabilities = info.as_dictionary().context("info is not a dictionary")?;
+        let status_flags = capabilities
+            .get("statusFlags")
+            .and_then(Value::as_unsigned_integer)
+            .unwrap_or(0);
         emit(
-            json!({"event":"peer_info","host":peer.host,"model":capabilities.get("model").and_then(Value::as_string),"source_version":capabilities.get("sourceVersion").and_then(Value::as_string)}),
+            json!({"event":"peer_info","host":peer.host,"model":capabilities.get("model").and_then(Value::as_string),"source_version":capabilities.get("sourceVersion").and_then(Value::as_string),"status_flags":status_flags}),
         );
+        if !options.force_takeover && is_receiver_busy(status_flags) {
+            return Err(Fault::new(
+                peer.host,
+                "setup",
+                "speaker_busy",
+                false,
+                "Speaker is currently in use by another AirPlay sender",
+            )
+            .into());
+        }
         emit(json!({"event":"phase","host":peer.host,"phase":"authenticate"}));
         let device_id = capabilities
             .get("deviceID")
@@ -629,5 +649,13 @@ mod tests {
         assert!(o.validate().is_ok());
         o.sample_rate = 96000;
         assert!(o.validate().is_err());
+    }
+
+    #[test]
+    fn receiver_busy_flag_bit17() {
+        assert!(!is_receiver_busy(0));
+        assert!(!is_receiver_busy(0x80404));
+        assert!(is_receiver_busy(1u64 << 17));
+        assert!(is_receiver_busy(0x1a0404));
     }
 }

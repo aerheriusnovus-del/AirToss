@@ -26,6 +26,7 @@ public sealed class SessionController(IEngineFactory factory, IAudioService audi
     private string? _captureEndpointId;
     private AppSettings _settings = new();
     private Receiver? _receiver;
+    private bool _forceTakeover;
     private long _generation;
     private bool _muted;
     private DeviceVolumeState _deviceVolume = new();
@@ -112,24 +113,24 @@ public sealed class SessionController(IEngineFactory factory, IAudioService audi
     public event Action<SessionSnapshot>? Ended;
     public bool Muted => _muted;
     private string Signature(Receiver receiver, AppSettings settings) => $"{receiver.TransportKey}|{settings.EffectiveEndpoint}|{settings.Latency(receiver.Id)}|{settings.StreamSampleRate}";
-    public async Task StartAsync(Receiver receiver, AppSettings settings)
+    public async Task StartAsync(Receiver receiver, AppSettings settings, bool forceTakeover = false)
     {
         if (!receiver.Complete) throw new InvalidOperationException(L.Get("Both stereo pair members must be online."));
         await _serial.WaitAsync().ConfigureAwait(false);
-        try { await StartLockedAsync(receiver, settings, null).ConfigureAwait(false); }
+        try { await StartLockedAsync(receiver, settings, null, forceTakeover).ConfigureAwait(false); }
         finally { _serial.Release(); }
     }
     public async Task PairAsync(Receiver receiver, AppSettings settings, Func<Receiver, CancellationToken, Task<string?>> requestPin)
     {
         if (!receiver.Complete) throw new InvalidOperationException(L.Get("Wait until both stereo pair members are online before pairing."));
         await _serial.WaitAsync().ConfigureAwait(false);
-        try { await StartLockedAsync(receiver, settings, requestPin).ConfigureAwait(false); }
+        try { await StartLockedAsync(receiver, settings, requestPin, false).ConfigureAwait(false); }
         finally { _serial.Release(); }
     }
-    private async Task StartLockedAsync(Receiver receiver, AppSettings settings, Func<Receiver, CancellationToken, Task<string?>>? requestPin)
+    private async Task StartLockedAsync(Receiver receiver, AppSettings settings, Func<Receiver, CancellationToken, Task<string?>>? requestPin, bool forceTakeover)
     {
         await StopLockedAsync().ConfigureAwait(false);
-        _settings = settings.Clone(); _receiver = receiver;
+        _settings = settings.Clone(); _receiver = receiver; _forceTakeover = forceTakeover;
         // Resolve default once: capture, mute protection and volume control must
         // use the same endpoint even if Windows changes its default mid-connect.
         _captureEndpointId = _settings.EffectiveEndpoint ?? await audio.GetDefaultEndpointIdAsync().ConfigureAwait(false)
@@ -180,7 +181,7 @@ public sealed class SessionController(IEngineFactory factory, IAudioService audi
             var old = _settings;
             _settings = settings.Clone();
             if (_receiver is { } receiver && Snapshot.IsActive && Snapshot.State != PlaybackState.Pairing && Signature(receiver, old) != Signature(receiver, settings))
-                await StartLockedAsync(receiver, settings, null).ConfigureAwait(false);
+                await StartLockedAsync(receiver, settings, null, forceTakeover: true).ConfigureAwait(false);
             else
             {
                 if (!settings.MuteWhileStreaming) await RestoreAudioAsync().ConfigureAwait(false);
@@ -230,7 +231,8 @@ public sealed class SessionController(IEngineFactory factory, IAudioService audi
                     lock (_sync) { if (epoch == _generation) { _diagnostics = _diagnostics with { Transport = null, Warnings = [] }; _warnings.Clear(); _deviceVolume = new(); _volumeEdit?.Cancel(); _volumeSendDue = null; _volumeLastSentAt = null; _volumeControlKnown = false; _snapshot = _snapshot with { Metrics = null }; } }
                     Publish(epoch, PlaybackState.Connecting, attempts > 0 ? L.Format("Reconnecting ({0}/{1})", attempts, settings.MaxReconnectAttempts) : L.Get("Connecting…"));
                     var deadline = DateTime.UtcNow + _timing.Connect;
-                    await connection.SendAsync(session, "start", new { peers, latency_ms = settings.Latency(receiver.Id), gain = Gain(receiver), timing = "ptp", capture_endpoint = _captureEndpointId, sample_rate = int.Parse(settings.StreamSampleRate), force_takeover = false }, cancellation).ConfigureAwait(false);
+                    var forceTakeover = _forceTakeover || !settings.AvoidBusySpeaker || attempts > 0;
+                    await connection.SendAsync(session, "start", new { peers, latency_ms = settings.Latency(receiver.Id), gain = Gain(receiver), timing = "ptp", capture_endpoint = _captureEndpointId, sample_rate = int.Parse(settings.StreamSampleRate), force_takeover = forceTakeover }, cancellation).ConfigureAwait(false);
                     while (true)
                     {
                         cancellation.ThrowIfCancellationRequested();

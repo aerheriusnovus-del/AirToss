@@ -34,7 +34,8 @@ internal sealed class TrayHost : ApplicationContext
     readonly ContextMenuStrip trayTrigger = new();
     AppSettings settings;
     IReadOnlyList<Receiver> found = [];
-    string? wanted, source, pinName;
+    string? wanted, source, pinName, lastOwnReceiverId, busyDeviceId, busyDeviceName;
+    DateTime lastOwnDisconnectUtc;
     TaskCompletionSource<string?>? pendingPin;
     Process? ui;
     string hotkey, windowHotkey;
@@ -142,7 +143,7 @@ internal sealed class TrayHost : ApplicationContext
         .DistinctBy(r=>r.Id).OrderBy(r=>r.Name).ToList();
     void Catalog(IReadOnlyList<Receiver> list)
     {
-        if (found.Select(r=>(r.Id,r.TransportKey,r.Name,r.Model)).SequenceEqual(list.Select(r=>(r.Id,r.TransportKey,r.Name,r.Model)))) return;
+        if (found.Select(r=>(r.Id,r.TransportKey,r.Name,r.Model,r.IsBusy)).SequenceEqual(list.Select(r=>(r.Id,r.TransportKey,r.Name,r.Model,r.IsBusy)))) return;
         found = list; revision++;
         if (list.FirstOrDefault(r=>r.Id==settings.LastReceiverId) is {} last && RememberReceiver(last))
         {
@@ -166,6 +167,18 @@ internal sealed class TrayHost : ApplicationContext
                 trayState = state.State;
                 tray.Icon = state.IsActive ? playing : idle;
                 tray.Text = "WinPod · " + Journal.Label(state.State);
+                if (state.State == PlaybackState.Streaming)
+                {
+                    busyDeviceId = busyDeviceName = null;
+                }
+                else if (state.State == PlaybackState.Error && state.Diagnostics?.LastFault?.Code == "speaker_busy" && state.Receiver is { } busyReceiver)
+                {
+                    wanted = source = null;
+                    busyDeviceId = busyReceiver.Id;
+                    busyDeviceName = busyReceiver.Name;
+                    journal.Add("避让", $"{busyReceiver.Name} 正在被其他设备使用", "音箱回传正在播放，已自动避让。");
+                    tray.ShowBalloonTip(3000, "WinPod", $"{busyReceiver.Name} 正被其他设备播放，已自动避让", ToolTipIcon.Info);
+                }
                 menu.RefreshIfVisible();
             }
             endpointCheck.Enabled = state.IsActive;
@@ -212,13 +225,14 @@ internal sealed class TrayHost : ApplicationContext
     {
         var s = session.Snapshot;
         var id = s.Receiver?.Id;
-        var devices=Devices().Select(r=>new Device(r.Id,r.Name,settings.Latency(r.Id),r.Model.Length==0 && r.Id==settings.LastReceiverId?settings.LastReceiverModel??"":r.Model)).ToArray();
+        var devices=Devices().Select(r=>new Device(r.Id,r.Name,settings.Latency(r.Id),r.Model.Length==0 && r.Id==settings.LastReceiverId?settings.LastReceiverModel??"":r.Model, r.IsBusy && !(s.IsActive && s.Receiver?.Id == r.Id))).ToArray();
         var last=settings.LastReceiverId is {} lastId && settings.LastReceiverName is {} name
             ? new Device(lastId,name,settings.Latency(lastId),settings.LastReceiverModel??"") : null;
         return new(Journal.Label(s.State),s.IsActive,id,settings.LastReceiverId,devices,
             settings.Latency(id ?? settings.LastReceiverId ?? ""),id == null ? null : sync.WindowsTarget(id),
             id != null && sync.CanToggleMute(id),hotkey,hotkeyReady,settings.ForceReconnect,settings.StandbyEnabled,
-            settings.StreamSampleRate,pinName,details ? journal.Events() : journal.Latest(),details ? journal.Samples() : [],revision+journal.Revision,windowHotkey,windowHotkeyReady,last);
+            settings.StreamSampleRate,pinName,details ? journal.Events() : journal.Latest(),details ? journal.Samples() : [],revision+journal.Revision,windowHotkey,windowHotkeyReady,last,
+            settings.HotkeyToastEnabled,settings.AvoidBusySpeaker,settings.AutoGameLatency,busyDeviceId,busyDeviceName);
     }
     readonly SemaphoreSlim mixerGate=new(1);
     Task<StudioView>? studioRead;
@@ -265,10 +279,18 @@ internal sealed class TrayHost : ApplicationContext
         {
             case "toggle" when state.IsActive || wanted != null && state.State == PlaybackState.Connecting:
             case "stop":
-                wanted = source = null;
+                if (state.Receiver is { } stoppedReceiver)
+                {
+                    lastOwnReceiverId = stoppedReceiver.Id;
+                    lastOwnDisconnectUtc = DateTime.UtcNow;
+                }
+                wanted = source = busyDeviceId = busyDeviceName = null;
                 await session.StopAsync();
                 await sync.UpdateAsync(session.Snapshot,true,null,true);
                 await Audio(mixer.Disconnect);
+                break;
+            case "dismiss-busy":
+                busyDeviceId = busyDeviceName = null;
                 break;
             case "connect": case "toggle": case "pair": case "recover": case "endpoint":
                 bool recovery = cmd.Action is "recover" or "endpoint";
@@ -278,6 +300,20 @@ internal sealed class TrayHost : ApplicationContext
                 var receiver = devices.FirstOrDefault(r=>r.Id == id) ?? (recovery ? state.Receiver : null);
                 if(receiver == null && id == null && devices.Count == 1) receiver = devices[0];
                 if(receiver == null) throw new InvalidOperationException("请在主窗口选择在线的音箱，或手动添加地址。");
+                bool forceTakeover = cmd.Value == 1 || recovery || !settings.AvoidBusySpeaker;
+                bool skipMdnsBusy = forceTakeover || (receiver.Id == lastOwnReceiverId && (DateTime.UtcNow - lastOwnDisconnectUtc).TotalSeconds < 20);
+                if (cmd.Action != "pair" && !skipMdnsBusy && receiver.IsBusy)
+                {
+                    busyDeviceId = receiver.Id;
+                    busyDeviceName = receiver.Name;
+                    journal.Add("避让", $"{receiver.Name} 正在被其他设备使用", "已自动避让，如需接管可在主窗口确认。");
+                    if (cmd.Action == "toggle")
+                    {
+                        tray.ShowBalloonTip(3000, "WinPod", $"{receiver.Name} 正被其他设备播放，已自动避让", ToolTipIcon.Info);
+                    }
+                    break;
+                }
+                busyDeviceId = busyDeviceName = null;
                 if(recovery) journal.Add("恢复",cmd.Text!);
                 await audio.RecoverIfNeededAsync();
                 await Audio(() => mixer.Connect(trackImmediately: false));
@@ -287,7 +323,7 @@ internal sealed class TrayHost : ApplicationContext
                 wanted = receiver.Id;
                 source = RouteWatch.Source(receiver.Address);
                 try {if(cmd.Action == "pair") await session.PairAsync(receiver,settings,AskPin);
-                else await session.StartAsync(receiver,settings);}
+                else await session.StartAsync(receiver,settings,forceTakeover);}
                 catch{wanted=null;await Audio(mixer.Disconnect);throw;}
                 if (mixer.NeedsTracking) _ = TrackAfterConnectAsync();
                 if (RememberReceiver(receiver) || captureChanged) store.Save(settings);
