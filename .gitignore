@@ -1,0 +1,11 @@
+**/bin/
+**/obj/
+Engine/target/
+Engine/winpod-engine.exe
+Native/obj/
+Native/WinPod.Audio.dll
+Native/verify_dsp.exe
+dist/
+backups/
+.vs/
+*.user
