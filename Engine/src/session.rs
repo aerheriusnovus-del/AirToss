@@ -1,4 +1,4 @@
-//! AirPlay member orchestration, live loopback and finite quiet qualification.
+//! AirPlay member orchestration and live WASAPI loopback streaming.
 use crate::{
     auth,
     clock::{Clock, PtpMaster},
@@ -38,13 +38,10 @@ fn default_sample_rate() -> u32 {
 }
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct ProbeOptions {
+pub struct StreamOptions {
     pub peers: Vec<Peer>,
-    #[serde(default = "default_source")]
-    pub source: String,
     #[serde(default)]
     pub capture_endpoint: Option<String>,
-    pub duration_ms: u32,
     pub latency_ms: u32,
     pub gain: f32,
     #[serde(default = "default_sample_rate")]
@@ -54,34 +51,16 @@ pub struct ProbeOptions {
     #[serde(default)]
     pub group_id: Option<String>,
     #[serde(default)]
-    pub handshake_only: bool,
-}
-fn default_source() -> String {
-    "loopback".into()
+    pub force_takeover: bool,
 }
 fn default_timing() -> String {
     "ptp".into()
 }
-impl ProbeOptions {
-    pub fn validate_start(&self) -> Result<()> {
-        ensure!(
-            self.source == "loopback" && self.duration_ms == 0,
-            "start requires unbounded loopback source"
-        );
-        ensure!(
-            self.gain.is_finite() && (0.0..=1.0).contains(&self.gain),
-            "gain must be 0..1"
-        );
-        let mut bounded = self.clone();
-        bounded.duration_ms = 5000;
-        bounded.gain = 0.1;
-        bounded.validate()
-    }
+impl StreamOptions {
     pub fn validate(&self) -> Result<()> {
-        ensure!(self.source == "loopback", "unknown audio source");
         ensure!(
             !self.peers.is_empty() && self.peers.len() <= 2,
-            "probe supports one device or one stereo pair"
+            "stream supports one device or one stereo pair"
         );
         ensure!(
             self.peers.iter().all(|p| p.host.is_ipv4() && p.port > 0),
@@ -91,16 +70,12 @@ impl ProbeOptions {
             ensure!(self.peers[0].host != self.peers[1].host, "duplicate peer");
         }
         ensure!(
-            (1..=5000).contains(&self.duration_ms),
-            "probe duration must be 1..5000 ms"
-        );
-        ensure!(
             (0..=2000).contains(&self.latency_ms),
             "latency must be 0..2000 ms"
         );
         ensure!(
-            self.gain.is_finite() && (0.0..=0.1).contains(&self.gain),
-            "probe gain must be 0..0.1"
+            self.gain.is_finite() && (0.0..=1.0).contains(&self.gain),
+            "gain must be 0..1"
         );
         ensure!(
             self.timing == "ptp" || self.timing == "ntp",
@@ -196,7 +171,7 @@ struct Member {
 impl Member {
     fn connect(
         peer: &Peer,
-        options: &ProbeOptions,
+        options: &StreamOptions,
         clock_id: Option<u64>,
         ntp_port: u16,
         initial_rtp: u32,
@@ -434,11 +409,12 @@ impl Drop for Member {
 
 struct LoopbackInit(Option<JoinHandle<Result<crate::live::Loopback>>>);
 impl LoopbackInit {
-    fn take_joined(&mut self) -> Result<Option<crate::live::Loopback>> {
+    fn take_joined(&mut self) -> Result<crate::live::Loopback> {
         self.0
             .take()
-            .map(|h| h.join().map_err(|_| anyhow::anyhow!("loopback worker panicked"))?)
-            .transpose()
+            .context("loopback worker missing")?
+            .join()
+            .map_err(|_| anyhow::anyhow!("loopback worker panicked"))?
     }
 }
 impl Drop for LoopbackInit {
@@ -449,27 +425,14 @@ impl Drop for LoopbackInit {
     }
 }
 
-pub fn probe(
-    options: ProbeOptions,
-    cancel: Cancellation,
-    gain: std::sync::Arc<std::sync::atomic::AtomicU32>,
-    emit: impl Fn(Json),
-) -> Result<()> {
-    probe_with_volume(options, cancel, gain, crate::volume::Control::default(), emit)
-}
-
-pub fn probe_with_volume(
-    options: ProbeOptions,
+pub fn run_with_volume(
+    options: StreamOptions,
     cancel: Cancellation,
     gain: std::sync::Arc<std::sync::atomic::AtomicU32>,
     volume: crate::volume::Control,
     emit: impl Fn(Json),
 ) -> Result<()> {
-    if options.duration_ms == 0 {
-        options.validate_start()?;
-    } else {
-        options.validate()?;
-    }
+    options.validate()?;
     #[cfg(windows)]
     let _timer = crate::wasapi::TimerResolution::new();
     #[cfg(windows)]
@@ -490,14 +453,10 @@ pub fn probe_with_volume(
     let clock_id = ptp.as_ref().map(|p| p.clock_id);
     let initial_rtp = rand::random::<u32>();
     let rate = options.sample_rate;
-    let mut loopback_init = LoopbackInit(if options.source == "loopback" && !options.handshake_only {
-        let endpoint = options.capture_endpoint.clone();
-        Some(thread::spawn(move || {
-            crate::live::Loopback::start(endpoint, rate)
-        }))
-    } else {
-        None
-    });
+    let endpoint = options.capture_endpoint.clone();
+    let mut loopback_init = LoopbackInit(Some(thread::spawn(move || {
+        crate::live::Loopback::start(endpoint, rate)
+    })));
     let mut members = Vec::new();
     for peer in &options.peers {
         cancel.check()?;
@@ -514,12 +473,6 @@ pub fn probe_with_volume(
             .map_err(|e| Fault::from_error(peer.host, "setup", &e))?,
         );
     }
-    if options.handshake_only {
-        emit(
-            json!({"event":"handshake_complete","members":members.len(),"audio_sent":false,"qualified":false}),
-        );
-        return Ok(());
-    }
     for member in &mut members {
         cancel.check()?;
         member
@@ -528,15 +481,12 @@ pub fn probe_with_volume(
             .map_err(|error| Fault::from_error(member.peer.host, "control", &error))?;
     }
     let live = loopback_init.take_joined()?;
-    if let Some(source) = &live {
-        let until = Instant::now() + Duration::from_millis(25);
-        while !source.ready()? && Instant::now() < until {
-            cancel.check()?;
-            thread::sleep(Duration::from_millis(1));
-        }
+    let until = Instant::now() + Duration::from_millis(25);
+    while !live.ready()? && Instant::now() < until {
+        cancel.check()?;
+        thread::sleep(Duration::from_millis(1));
     }
     let start = Instant::now();
-    let duration = Duration::from_millis(options.duration_ms as u64);
     let latency = options.latency_ms * rate / 1000;
     let mut schedule = MediaSchedule::new(start, rate);
     let mut packets = 0u64;
@@ -549,11 +499,11 @@ pub fn probe_with_volume(
     let mut last_marker = 0u64;
     let mut next_sync = start;
     emit(
-        json!({"event":"streaming","members":members.len(),"clock_id":clock_id,"first_send_unix_ns":clock.now_ns(),"first_send_qpc_ns":crate::wasapi::qpc_ns(),"requested_latency_ms":options.latency_ms,"sample_rate":rate,"measured_latency_ms":null,"qualified":false}),
+        json!({"event":"streaming","members":members.len(),"clock_id":clock_id,"first_send_unix_ns":clock.now_ns(),"first_send_qpc_ns":crate::wasapi::qpc_ns(),"requested_latency_ms":options.latency_ms,"sample_rate":rate,"measured_latency_ms":null}),
     );
     let mut pcm = vec![0; PCM_BYTES];
     let outcome = (|| -> Result<()> {
-        while (options.duration_ms == 0 || start.elapsed() < duration) && !cancel.is_cancelled() {
+        while !cancel.is_cancelled() {
             for event in volume_worker.events.try_iter() { emit(event); }
             for member in &members {
                 for notice in member.health.notices() {
@@ -572,14 +522,12 @@ pub fn probe_with_volume(
                 if !remaining.is_zero() { thread::sleep(remaining.min(Duration::from_millis(2))); }
                 continue;
             }
-            let skipped = schedule.recover(now, options.duration_ms == 0)?;
+            let skipped = schedule.recover(now, true)?;
             if skipped > 0 {
                 for member in &mut members {
                     member.media.packetizer.skip_packets(skipped);
                 }
-                if let Some(source) = &live {
-                    source.discard_stale();
-                }
+                live.discard_stale();
                 next_sync = now;
                 emit(
                     json!({"event":"warning","code":"sender_late_recovered","channel":"scheduler","host":null,"recovered":true,"skipped_packets":skipped,"message":"Sender discarded expired audio slots and recovered its timeline"}),
@@ -592,18 +540,14 @@ pub fn probe_with_volume(
                 }
                 next_sync = now + Duration::from_millis(100);
             }
-            if let Some(source) = &live {
-                let marker = source.packet_into(f32::from_bits(gain.load(Ordering::Relaxed)), &mut pcm)?;
-                if let Some(qpc) = marker {
-                    if qpc.saturating_sub(last_marker) > 200_000_000 {
-                        emit(
-                            json!({"event":"audio_onset","capture_qpc_ns":qpc,"send_qpc_ns":crate::wasapi::qpc_ns()}),
-                        );
-                    }
-                    last_marker = qpc;
+            let marker = live.packet_into(f32::from_bits(gain.load(Ordering::Relaxed)), &mut pcm)?;
+            if let Some(qpc) = marker {
+                if qpc.saturating_sub(last_marker) > 200_000_000 {
+                    emit(
+                        json!({"event":"audio_onset","capture_qpc_ns":qpc,"send_qpc_ns":crate::wasapi::qpc_ns()}),
+                    );
                 }
-            } else {
-                pcm.fill(0);
+                last_marker = qpc;
             }
             // Every member gets new media before any member services retransmissions.
             for member in &mut members {
@@ -622,18 +566,14 @@ pub fn probe_with_volume(
             packets += 1;
             // Diagnostics follow this slot's media instead of delaying its send.
             if now >= next_metrics {
-                if let Some(source) = &live {
-                    emit(json!({"event":"capture_metrics","metrics":source.metrics()}));
-                }
+                emit(json!({"event":"capture_metrics","metrics":live.metrics()}));
                 emit(transport_metrics(&members, &schedule));
                 next_metrics = now + Duration::from_secs(1);
             }
         }
         Ok(())
     })();
-    if let Some(source) = &live {
-        emit(json!({"event":"capture_metrics","metrics":source.metrics()}));
-    }
+    emit(json!({"event":"capture_metrics","metrics":live.metrics()}));
     for member in &members {
         for notice in member.health.notices() {
             emit(notice);
@@ -641,7 +581,7 @@ pub fn probe_with_volume(
     }
     emit(transport_metrics(&members, &schedule));
     emit(
-        json!({"event":"metrics","packets_per_member":packets,"frames":schedule.frames,"max_send_lateness_us":schedule.max_lateness_us,"retransmits":members.iter().map(|m|m.media.metrics.retransmits_sent).sum::<u64>(),"ptp_packets_received":ptp.as_ref().map(|p|p.received.load(Ordering::Relaxed)),"measured_latency_ms":null,"qualified":false}),
+        json!({"event":"metrics","packets_per_member":packets,"frames":schedule.frames,"max_send_lateness_us":schedule.max_lateness_us,"retransmits":members.iter().map(|m|m.media.metrics.retransmits_sent).sum::<u64>(),"ptp_packets_received":ptp.as_ref().map(|p|p.received.load(Ordering::Relaxed))}),
     );
     drop(volume_worker);
     for m in &mut members {
@@ -660,30 +600,28 @@ fn transport_metrics(members: &[Member], schedule: &MediaSchedule) -> Json {
 mod tests {
     use super::*;
     #[test]
-    fn unsafe_probe_rejected() {
-        let mut o = ProbeOptions {
+    fn invalid_stream_options_rejected() {
+        let mut o = StreamOptions {
             peers: vec![Peer {
                 host: "127.0.0.1".parse().unwrap(),
                 port: 7000,
                 codecs: Vec::new(),
             }],
-            source: "loopback".into(),
             capture_endpoint: None,
-            duration_ms: 5001,
-            latency_ms: 200,
-            gain: 0.1,
+            latency_ms: 2001,
+            gain: 0.5,
             sample_rate: 44100,
             timing: "ptp".into(),
             group_id: None,
-            handshake_only: false,
+            force_takeover: false,
         };
         assert!(o.validate().is_err());
-        o.duration_ms = 5000;
-        o.gain = 1.0;
+        o.latency_ms = 200;
+        o.gain = 1.5;
         assert!(o.validate().is_err());
         o.gain = f32::NAN;
         assert!(o.validate().is_err());
-        o.gain = 0.1;
+        o.gain = 1.0;
         assert!(o.validate().is_ok());
         o.latency_ms = 0;
         assert!(o.validate().is_ok());

@@ -230,7 +230,7 @@ public sealed class SessionController(IEngineFactory factory, IAudioService audi
                     lock (_sync) { if (epoch == _generation) { _diagnostics = _diagnostics with { Transport = null, Warnings = [] }; _warnings.Clear(); _deviceVolume = new(); _volumeEdit?.Cancel(); _volumeSendDue = null; _volumeLastSentAt = null; _volumeControlKnown = false; _snapshot = _snapshot with { Metrics = null }; } }
                     Publish(epoch, PlaybackState.Connecting, attempts > 0 ? L.Format("Reconnecting ({0}/{1})", attempts, settings.MaxReconnectAttempts) : L.Get("Connecting…"));
                     var deadline = DateTime.UtcNow + _timing.Connect;
-                    await connection.SendAsync(session, "start", new { peers, source = "loopback", duration_ms = 0, latency_ms = settings.Latency(receiver.Id), gain = Gain(receiver), timing = "ptp", capture_endpoint = _captureEndpointId, sample_rate = int.Parse(settings.StreamSampleRate) }, cancellation).ConfigureAwait(false);
+                    await connection.SendAsync(session, "start", new { peers, latency_ms = settings.Latency(receiver.Id), gain = Gain(receiver), timing = "ptp", capture_endpoint = _captureEndpointId, sample_rate = int.Parse(settings.StreamSampleRate), force_takeover = false }, cancellation).ConfigureAwait(false);
                     while (true)
                     {
                         cancellation.ThrowIfCancellationRequested();
