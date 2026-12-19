@@ -448,9 +448,24 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             Mute.IsEnabled = state.CanMute;
             Mark.IsEnabled = LogMark.IsEnabled = state.Active;
             SyncLatency();
-            string rateLabel = state.Rate == "48000" ? "48 kHz" : "44.1 kHz";
-            string calLabel = state.CalibratedOffsetMs is int calOffset ? $"音画已校准 {calOffset} ms" : "音画校准跟随目标延迟";
-            AudioMetaNote.Text = $"{rateLabel} · {calLabel}";
+            VolumeSubhead.Text = state.Active ? "键盘音量键与系统混音台已同步" : "连接后同步 HomePod 音量与系统音量键";
+            var sample = state.Samples.LastOrDefault();
+            LiveLatencyValue.Text = !state.Active
+                ? "待机就绪"
+                : sample is { LocalMs: { } loc, NetworkMs: { } net }
+                    ? $"{loc:F1} / {net:F1} ms"
+                    : sample?.LocalMs is { } onlyLoc
+                        ? $"{onlyLoc:F1} ms"
+                        : "采集预热中";
+            LiveCalibrationValue.Text = state.CalibratedOffsetMs is int calOffset
+                ? $"已校准 {calOffset} ms"
+                : $"跟随 {state.Latency} ms";
+            var rules = new List<string>();
+            if (state.Reconnect) rules.Add("自动重连");
+            if (state.AvoidBusy) rules.Add("避让");
+            if (state.AutoGameLatency) rules.Add("游戏低延迟");
+            if (state.IdleDisconnect) rules.Add("定时断开");
+            LiveRulesValue.Text = rules.Count > 0 ? string.Join(" · ", rules) : "手动控制";
 
             var optionState = $"{state.Hotkey}/{state.WindowHotkey}/{state.HotkeyReady}/{state.WindowHotkeyReady}/{state.Reconnect}/{state.Standby}/{state.Rate}/{state.HotkeyToast}/{state.AvoidBusy}/{state.AutoGameLatency}/{state.StartAtLogin}/{state.AutoConnect}/{state.IdleDisconnect}/{state.IdleDisconnectMinutes}/{state.IdleScheduleOnly}/{state.IdleStart}/{state.IdleEnd}/{state.CalibratedOffsetMs}";
             if (optionState != optionsKey)
@@ -849,6 +864,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
     }
 
     void OpenAudioSettingsClick(object sender, RoutedEventArgs e) => SelectPage(AppPage.Settings, SettingsTab.Audio);
+    void OpenSceneSettingsClick(object sender, RoutedEventArgs e) => SelectPage(AppPage.Settings, SettingsTab.Automation);
 
     async Task ApplySettingsTabAsync(SettingsTab tab)
     {
@@ -900,14 +916,10 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         else
         {
             SettingsBar.Visibility = Visibility.Collapsed;
-            if (page == AppPage.Playback)
+            if (page == AppPage.Playback && panel != null)
             {
-                FitPlaybackHeight(DetailScroll.ActualHeight);
-                if (panel != null)
-                {
-                    ShowRecent(panel);
-                    await Refresh();
-                }
+                ShowRecent(panel);
+                await Refresh();
             }
             else if (page == AppPage.Mixer)
             {
@@ -958,11 +970,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         FitContent(DetailScroll.ActualWidth);
     }
 
-    void ViewportChanged(object sender, SizeChangedEventArgs e)
-    {
-        FitContent(e.NewSize.Width);
-        if (currentPage == AppPage.Playback) FitPlaybackHeight(e.NewSize.Height);
-    }
+    void ViewportChanged(object sender, SizeChangedEventArgs e) => FitContent(e.NewSize.Width);
 
     void FitContent(double width)
     {

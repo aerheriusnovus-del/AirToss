@@ -254,36 +254,43 @@
             <InfoBar x:Name="ErrorBar" Visibility="Collapsed" IsClosable="True" Severity="Warning" Closed="DismissError"/>
 
             <!-- ==================== 第 0 页：播放 ==================== -->
-            <Grid x:Name="PlaybackPage">
-              <Grid x:Name="PlaybackDetails" RowSpacing="16" SizeChanged="DetailSizeChanged">
-                <Grid.RowDefinitions>
-                  <RowDefinition Height="*"/>
-                  <RowDefinition Height="Auto"/>
-                </Grid.RowDefinitions>
+            <StackPanel x:Name="PlaybackPage" Spacing="16" SizeChanged="DetailSizeChanged">
+              <!-- 带 1：横向硬件展台横幅 -->
+              <Border x:Name="HeroBanner" Style="{StaticResource Card}" CornerRadius="16" Padding="24,18">
+                <Grid x:Name="HeroGrid" ColumnSpacing="20" RowSpacing="10">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                  </Grid.RowDefinitions>
 
-                <!-- 上方开放式无框展台（跟随窗口高度自适应居中） -->
-                <Grid x:Name="HeroStage" Grid.Row="0" VerticalAlignment="Center" Padding="0,4">
-                  <StackPanel x:Name="HeroStack" HorizontalAlignment="Center" Spacing="10">
-                    <Border x:Name="PhotoArea"
-                            Height="184"
-                            Background="Transparent"
-                            HorizontalAlignment="Center">
-                      <Grid>
-                        <FontIcon x:Name="PhotoFallback"
-                                  Glyph="&#xE7F5;"
-                                  FontSize="64"
-                                  Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                        <Image x:Name="SpeakerPhoto" Stretch="Uniform"/>
-                      </Grid>
-                    </Border>
+                  <Border x:Name="PhotoArea"
+                          Grid.Row="0"
+                          Grid.Column="0"
+                          Height="124"
+                          Width="124"
+                          Background="Transparent"
+                          VerticalAlignment="Center">
+                    <Grid>
+                      <FontIcon x:Name="PhotoFallback"
+                                Glyph="&#xE7F5;"
+                                FontSize="52"
+                                Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                      <Image x:Name="SpeakerPhoto" Stretch="Uniform"/>
+                    </Grid>
+                  </Border>
 
-                    <StackPanel Orientation="Horizontal" Spacing="6" HorizontalAlignment="Center" VerticalAlignment="Center">
+                  <StackPanel x:Name="HeroIdentity" Grid.Row="0" Grid.Column="1" VerticalAlignment="Center" Spacing="6">
+                    <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
                       <TextBlock x:Name="PlayingName"
                                  Text="选择音箱"
-                                 FontWeight="SemiBold"
                                  FontSize="24"
-                                 TextWrapping="Wrap"
-                                 TextAlignment="Center"/>
+                                 FontWeight="SemiBold"
+                                 TextWrapping="Wrap"/>
                       <Button x:Name="EditSpeaker"
                               Width="30"
                               Height="30"
@@ -298,305 +305,249 @@
                         <FontIcon Glyph="&#xE70F;" FontSize="13" Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
                       </Button>
                     </StackPanel>
-
-                    <StackPanel x:Name="HeroStatusRow"
-                                Orientation="Horizontal"
-                                Spacing="8"
-                                HorizontalAlignment="Center">
+                    <StackPanel x:Name="HeroStatusRow" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                       <Ellipse x:Name="HeroLight" Width="7" Height="7" Fill="Gray" VerticalAlignment="Center"/>
-                      <TextBlock x:Name="OutputLabel" Style="{StaticResource Subtle}" FontSize="13" Text="未连接" TextAlignment="Center"/>
+                      <TextBlock x:Name="OutputLabel" Style="{StaticResource Subtle}" FontSize="13" Text="未连接"/>
                     </StackPanel>
-
+                    <TextBlock x:Name="HeroSpecsLine"
+                               FontSize="12"
+                               FontFamily="Cascadia Mono, Consolas"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Text="AirPlay 2  ·  44.1 kHz  ·  目标延迟 240 ms"
+                               TextWrapping="Wrap"/>
                     <TextBlock x:Name="DeviceNote"
                                Style="{StaticResource Subtle}"
                                FontSize="12"
-                               TextAlignment="Center"
                                Visibility="Collapsed"/>
                     <TextBlock x:Name="StereoMembersNote"
                                Style="{StaticResource Subtle}"
                                FontSize="12"
-                               TextAlignment="Center"
                                Visibility="Collapsed"/>
+                  </StackPanel>
 
-                    <StackPanel x:Name="HeroActionBlock"
-                                Orientation="Horizontal"
-                                Spacing="10"
-                                HorizontalAlignment="Center"
-                                Margin="0,6,0,0">
-                      <Button x:Name="ConnectButton"
-                              MinWidth="148"
-                              Height="38"
-                              Padding="24,0"
-                              CornerRadius="10"
-                              FontSize="14"
-                              FontWeight="SemiBold"
-                              Content="连接"
-                              Click="ConnectClick"
-                              Style="{StaticResource AccentButtonStyle}"/>
-                      <Border x:Name="HotkeyPill"
-                              CornerRadius="6"
-                              Padding="8,4"
-                              BorderThickness="1"
-                              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                              Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                              Visibility="Collapsed"
-                              VerticalAlignment="Center">
-                        <TextBlock x:Name="HotkeyBadge"
-                                   FontSize="11"
-                                   FontFamily="Cascadia Mono, Consolas"
-                                   Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
-                      </Border>
-                    </StackPanel>
+                  <StackPanel x:Name="HeroActionBlock"
+                              Grid.Row="0"
+                              Grid.Column="2"
+                              VerticalAlignment="Center"
+                              HorizontalAlignment="Right"
+                              Spacing="8">
+                    <Button x:Name="ConnectButton"
+                            MinWidth="136"
+                            Height="40"
+                            Padding="24,0"
+                            CornerRadius="10"
+                            FontSize="14"
+                            FontWeight="SemiBold"
+                            Content="连接"
+                            Click="ConnectClick"
+                            Style="{StaticResource AccentButtonStyle}"
+                            HorizontalAlignment="Stretch"/>
+                    <Border x:Name="HotkeyPill"
+                            CornerRadius="6"
+                            Padding="8,3"
+                            BorderThickness="1"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                            Visibility="Collapsed"
+                            HorizontalAlignment="Center">
+                      <TextBlock x:Name="HotkeyBadge"
+                                 FontSize="11"
+                                 FontFamily="Cascadia Mono, Consolas"
+                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"/>
+                    </Border>
                   </StackPanel>
                 </Grid>
+              </Border>
 
-                <!-- 底部锚定原生控制面板（音量 + 目标延迟 + 运行动态） -->
-                <Border x:Name="ControlConsole"
-                        Grid.Row="1"
-                        Style="{StaticResource GroupCard}"
-                        CornerRadius="16">
-                  <Grid>
-                    <Grid.RowDefinitions>
-                      <RowDefinition Height="Auto"/>
-                      <RowDefinition Height="Auto"/>
-                      <RowDefinition Height="Auto"/>
-                    </Grid.RowDefinitions>
-
-                    <Grid x:Name="DeckControlsGrid" Grid.Row="0">
+              <!-- 带 2：原生分组音量与延迟控制面板 -->
+              <Border x:Name="ControlConsole" Style="{StaticResource GroupCard}" CornerRadius="16">
+                <StackPanel>
+                  <!-- 行 1：音量 -->
+                  <StackPanel x:Name="VolumeControls" Padding="24,18" Spacing="10">
+                    <Grid ColumnSpacing="12">
                       <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="0.9*"/>
+                        <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
-                        <ColumnDefinition Width="1.25*"/>
                       </Grid.ColumnDefinitions>
-                      <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                      </Grid.RowDefinitions>
-
-                      <!-- 左栏：音量 -->
-                      <StackPanel x:Name="VolumeControls"
-                                  Grid.Row="0"
-                                  Grid.Column="0"
-                                  Padding="24,20"
-                                  Spacing="12"
-                                  VerticalAlignment="Center">
-                        <Grid ColumnSpacing="12">
-                          <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                          </Grid.ColumnDefinitions>
-                          <TextBlock x:Name="VolumeHeading"
-                                     Text="音量"
-                                     Grid.Column="0"
-                                     FontSize="14"
-                                     FontWeight="SemiBold"
-                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                     VerticalAlignment="Center"/>
-                          <TextBlock x:Name="VolumeValue"
-                                     Grid.Column="1"
-                                     Text="—"
-                                     FontSize="26"
-                                     FontWeight="SemiBold"
-                                     Typography.NumeralAlignment="Tabular"
-                                     VerticalAlignment="Center"/>
-                        </Grid>
-                        <Grid ColumnSpacing="12">
-                          <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                          </Grid.ColumnDefinitions>
-                          <Button x:Name="Mute"
-                                  Grid.Column="0"
-                                  Width="34"
-                                  Height="34"
-                                  Padding="0"
-                                  CornerRadius="8"
-                                  Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                                  BorderThickness="0"
-                                  Click="MuteClick"
-                                  IsEnabled="False"
-                                  VerticalAlignment="Center"
-                                  ToolTipService.ToolTip="静音"
-                                  AutomationProperties.Name="静音">
-                            <FontIcon x:Name="MuteIcon" Glyph="&#xE767;" FontSize="15"/>
-                          </Button>
-                          <Slider x:Name="Volume"
-                                  Grid.Column="1"
-                                  Minimum="0"
-                                  Maximum="100"
-                                  StepFrequency="1"
-                                  IsEnabled="False"
-                                  VerticalAlignment="Center"
-                                  AutomationProperties.Name="HomePod 音量"
-                                  ValueChanged="VolumeChanged"/>
-                          <FontIcon Grid.Column="2" Glyph="&#xE995;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
-                        </Grid>
-                        <TextBlock x:Name="AudioMetaNote"
-                                   Text="44.1 kHz · 音画校准跟随目标延迟"
-                                   Style="{StaticResource Subtle}"
-                                   FontSize="12"/>
+                      <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock x:Name="VolumeHeading" Text="音量" FontSize="15" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="VolumeSubhead" Text="连接后同步 HomePod 音量与系统音量键" Style="{StaticResource Subtle}" FontSize="12"/>
                       </StackPanel>
-
-                      <Rectangle x:Name="DeckVerticalDivider"
-                                 Grid.Row="0"
+                      <TextBlock x:Name="VolumeValue"
                                  Grid.Column="1"
-                                 Width="1"
-                                 Margin="0,18"
-                                 Fill="{ThemeResource DividerStrokeColorDefaultBrush}"/>
-
-                      <Rectangle x:Name="DeckHorizontalDivider"
-                                 Grid.Row="1"
-                                 Grid.Column="0"
-                                 Grid.ColumnSpan="3"
-                                 Height="1"
-                                 Margin="20,0"
-                                 Fill="{ThemeResource DividerStrokeColorDefaultBrush}"
-                                 Visibility="Collapsed"/>
-
-                      <!-- 右栏：目标延迟 -->
-                      <StackPanel x:Name="LatencyControls"
-                                  Grid.Row="0"
-                                  Grid.Column="2"
-                                  Padding="24,20"
-                                  Spacing="12"
-                                  VerticalAlignment="Center">
-                        <Grid ColumnSpacing="8">
-                          <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
-                            <ColumnDefinition Width="Auto"/>
-                          </Grid.ColumnDefinitions>
-                          <TextBlock x:Name="LatencyHeading"
-                                     Grid.Column="0"
-                                     Text="目标延迟"
-                                     FontSize="14"
-                                     FontWeight="SemiBold"
-                                     Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                     VerticalAlignment="Center"/>
-                          <Button x:Name="CalibrateButton"
-                                  Grid.Column="1"
-                                  Content="音画校准"
-                                  Click="OpenCalibratorClick"
-                                  CornerRadius="8"
-                                  Padding="10,4"
-                                  FontSize="12"
-                                  VerticalAlignment="Center"
-                                  ToolTipService.ToolTip="音画同步校准（实测无线延迟）"
-                                  AutomationProperties.Name="音画同步校准"/>
-                          <NumberBox x:Name="LatencyNumber"
-                                     Grid.Column="2"
-                                     Width="72"
-                                     CornerRadius="8"
-                                     Minimum="0"
-                                     Maximum="2000"
-                                     Value="240"
-                                     SmallChange="1"
-                                     LargeChange="20"
-                                     SpinButtonPlacementMode="Hidden"
-                                     ValueChanged="LatencyNumberChanged"
-                                     AutomationProperties.Name="自定义延迟毫秒"/>
-                          <TextBlock Grid.Column="3" Text="ms" Style="{StaticResource Subtle}" VerticalAlignment="Center"/>
-                        </Grid>
-                        <Slider x:Name="LatencySlider"
-                                VerticalAlignment="Center"
-                                Minimum="0"
-                                Maximum="2000"
-                                Value="240"
-                                StepFrequency="1"
-                                SmallChange="1"
-                                LargeChange="20"
-                                ValueChanged="LatencySliderChanged"
-                                AutomationProperties.Name="目标延迟"/>
-                        <Border CornerRadius="10"
-                                Padding="3"
-                                Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                                BorderThickness="1">
-                          <Grid x:Name="LatencyPresets" ColumnSpacing="3">
-                            <Grid.Resources>
-                              <ResourceDictionary>
-                                <ResourceDictionary.ThemeDictionaries>
-                                  <ResourceDictionary x:Key="Default">
-                                    <SolidColorBrush x:Key="ToggleButtonBackground" Color="Transparent"/>
-                                    <SolidColorBrush x:Key="ToggleButtonBackgroundPointerOver" Color="#14FFFFFF"/>
-                                    <SolidColorBrush x:Key="ToggleButtonBackgroundPressed" Color="#1FFFFFFF"/>
-                                    <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="#FF3A3A3D"/>
-                                    <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="#FF454549"/>
-                                    <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPressed" Color="#FF323235"/>
-                                    <SolidColorBrush x:Key="ToggleButtonForeground" Color="#9EEBEBF5"/>
-                                    <SolidColorBrush x:Key="ToggleButtonForegroundPointerOver" Color="#FFFFFFFF"/>
-                                    <SolidColorBrush x:Key="ToggleButtonForegroundPressed" Color="#FFFFFFFF"/>
-                                    <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#FFFFFFFF"/>
-                                    <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="#FFFFFFFF"/>
-                                    <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPressed" Color="#FFFFFFFF"/>
-                                    <SolidColorBrush x:Key="ToggleButtonBorderBrush" Color="Transparent"/>
-                                    <SolidColorBrush x:Key="ToggleButtonBorderBrushPointerOver" Color="Transparent"/>
-                                    <SolidColorBrush x:Key="ToggleButtonBorderBrushPressed" Color="Transparent"/>
-                                    <SolidColorBrush x:Key="ToggleButtonBorderBrushChecked" Color="#24FFFFFF"/>
-                                    <SolidColorBrush x:Key="ToggleButtonBorderBrushCheckedPointerOver" Color="#2EFFFFFF"/>
-                                  </ResourceDictionary>
-                                  <ResourceDictionary x:Key="Light">
-                                    <SolidColorBrush x:Key="ToggleButtonBackground" Color="Transparent"/>
-                                    <SolidColorBrush x:Key="ToggleButtonBackgroundPointerOver" Color="#0D000000"/>
-                                    <SolidColorBrush x:Key="ToggleButtonBackgroundPressed" Color="#17000000"/>
-                                    <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="#FFFFFFFF"/>
-                                    <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="#FFF9F9FB"/>
-                                    <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPressed" Color="#FFF2F2F7"/>
-                                    <SolidColorBrush x:Key="ToggleButtonForeground" Color="#BA3C3C43"/>
-                                    <SolidColorBrush x:Key="ToggleButtonForegroundPointerOver" Color="#FF000000"/>
-                                    <SolidColorBrush x:Key="ToggleButtonForegroundPressed" Color="#FF000000"/>
-                                    <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#FF000000"/>
-                                    <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="#FF000000"/>
-                                    <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPressed" Color="#FF000000"/>
-                                    <SolidColorBrush x:Key="ToggleButtonBorderBrush" Color="Transparent"/>
-                                    <SolidColorBrush x:Key="ToggleButtonBorderBrushPointerOver" Color="Transparent"/>
-                                    <SolidColorBrush x:Key="ToggleButtonBorderBrushPressed" Color="Transparent"/>
-                                    <SolidColorBrush x:Key="ToggleButtonBorderBrushChecked" Color="#14000000"/>
-                                    <SolidColorBrush x:Key="ToggleButtonBorderBrushCheckedPointerOver" Color="#1F000000"/>
-                                  </ResourceDictionary>
-                                  <ResourceDictionary x:Key="HighContrast"/>
-                                </ResourceDictionary.ThemeDictionaries>
-                              </ResourceDictionary>
-                            </Grid.Resources>
-                            <Grid.ColumnDefinitions>
-                              <ColumnDefinition/>
-                              <ColumnDefinition/>
-                              <ColumnDefinition/>
-                              <ColumnDefinition/>
-                            </Grid.ColumnDefinitions>
-                          </Grid>
-                        </Border>
-                      </StackPanel>
+                                 Text="—"
+                                 FontSize="26"
+                                 FontWeight="SemiBold"
+                                 Typography.NumeralAlignment="Tabular"
+                                 VerticalAlignment="Center"/>
                     </Grid>
-
-                    <Rectangle Grid.Row="1" Height="1" Margin="24,0" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"/>
-
-                    <!-- 底部紧凑运行动态条 -->
-                    <Grid x:Name="RecentControls" Grid.Row="2" Padding="24,14" ColumnSpacing="12">
+                    <Grid ColumnSpacing="12">
                       <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
+                      </Grid.ColumnDefinitions>
+                      <Button x:Name="Mute"
+                              Grid.Column="0"
+                              Width="34"
+                              Height="34"
+                              Padding="0"
+                              CornerRadius="8"
+                              Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                              BorderThickness="0"
+                              Click="MuteClick"
+                              IsEnabled="False"
+                              VerticalAlignment="Center"
+                              ToolTipService.ToolTip="静音"
+                              AutomationProperties.Name="静音">
+                        <FontIcon x:Name="MuteIcon" Glyph="&#xE767;" FontSize="15"/>
+                      </Button>
+                      <Slider x:Name="Volume"
+                              Grid.Column="1"
+                              Minimum="0"
+                              Maximum="100"
+                              StepFrequency="1"
+                              IsEnabled="False"
+                              VerticalAlignment="Center"
+                              AutomationProperties.Name="HomePod 音量"
+                              ValueChanged="VolumeChanged"/>
+                      <FontIcon Grid.Column="2" Glyph="&#xE995;" FontSize="14" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                    </Grid>
+                  </StackPanel>
+
+                  <Rectangle Height="1" Margin="24,0" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+
+                  <!-- 行 2：目标延迟 -->
+                  <StackPanel x:Name="LatencyControls" Padding="24,18" Spacing="10">
+                    <Grid ColumnSpacing="8">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
                       </Grid.ColumnDefinitions>
-                      <TextBlock Grid.Column="0"
-                                 Text="运行动态"
-                                 FontSize="12"
-                                 FontWeight="SemiBold"
-                                 Foreground="{ThemeResource TextFillColorSecondaryBrush}"
-                                 VerticalAlignment="Top"
-                                 Margin="0,3,0,0"/>
-                      <TextBlock x:Name="Recent"
-                                 Grid.Column="1"
-                                 LineHeight="20"
-                                 Typography.NumeralAlignment="Tabular"
-                                 Text="等待连接记录"
-                                 Style="{StaticResource Subtle}"
-                                 VerticalAlignment="Center"/>
-                      <Button Grid.Column="2"
+                      <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock x:Name="LatencyHeading" Text="目标延迟" FontSize="15" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="LatencySubhead" Text="按场景切换缓冲，数值越低响应越跟手" Style="{StaticResource Subtle}" FontSize="12"/>
+                      </StackPanel>
+                      <Button x:Name="CalibrateButton"
+                              Grid.Column="1"
+                              Content="音画校准"
+                              Click="OpenCalibratorClick"
+                              CornerRadius="8"
+                              Padding="10,4"
+                              FontSize="12"
+                              VerticalAlignment="Center"
+                              ToolTipService.ToolTip="音画同步校准（实测无线延迟）"
+                              AutomationProperties.Name="音画同步校准"/>
+                      <NumberBox x:Name="LatencyNumber"
+                                 Grid.Column="2"
+                                 Width="72"
+                                 CornerRadius="8"
+                                 Minimum="0"
+                                 Maximum="2000"
+                                 Value="240"
+                                 SmallChange="1"
+                                 LargeChange="20"
+                                 SpinButtonPlacementMode="Hidden"
+                                 ValueChanged="LatencyNumberChanged"
+                                 AutomationProperties.Name="自定义延迟毫秒"/>
+                      <TextBlock Grid.Column="3" Text="ms" Style="{StaticResource Subtle}" VerticalAlignment="Center"/>
+                    </Grid>
+                    <Slider x:Name="LatencySlider"
+                            VerticalAlignment="Center"
+                            Minimum="0"
+                            Maximum="2000"
+                            Value="240"
+                            StepFrequency="1"
+                            SmallChange="1"
+                            LargeChange="20"
+                            ValueChanged="LatencySliderChanged"
+                            AutomationProperties.Name="目标延迟"/>
+                    <Border CornerRadius="10"
+                            Padding="3"
+                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1">
+                      <Grid x:Name="LatencyPresets" ColumnSpacing="3">
+                        <Grid.Resources>
+                          <ResourceDictionary>
+                            <ResourceDictionary.ThemeDictionaries>
+                              <ResourceDictionary x:Key="Default">
+                                <SolidColorBrush x:Key="ToggleButtonBackground" Color="Transparent"/>
+                                <SolidColorBrush x:Key="ToggleButtonBackgroundPointerOver" Color="#14FFFFFF"/>
+                                <SolidColorBrush x:Key="ToggleButtonBackgroundPressed" Color="#1FFFFFFF"/>
+                                <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="#FF3A3A3D"/>
+                                <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="#FF454549"/>
+                                <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPressed" Color="#FF323235"/>
+                                <SolidColorBrush x:Key="ToggleButtonForeground" Color="#9EEBEBF5"/>
+                                <SolidColorBrush x:Key="ToggleButtonForegroundPointerOver" Color="#FFFFFFFF"/>
+                                <SolidColorBrush x:Key="ToggleButtonForegroundPressed" Color="#FFFFFFFF"/>
+                                <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#FFFFFFFF"/>
+                                <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="#FFFFFFFF"/>
+                                <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPressed" Color="#FFFFFFFF"/>
+                                <SolidColorBrush x:Key="ToggleButtonBorderBrush" Color="Transparent"/>
+                                <SolidColorBrush x:Key="ToggleButtonBorderBrushPointerOver" Color="Transparent"/>
+                                <SolidColorBrush x:Key="ToggleButtonBorderBrushPressed" Color="Transparent"/>
+                                <SolidColorBrush x:Key="ToggleButtonBorderBrushChecked" Color="#24FFFFFF"/>
+                                <SolidColorBrush x:Key="ToggleButtonBorderBrushCheckedPointerOver" Color="#2EFFFFFF"/>
+                              </ResourceDictionary>
+                              <ResourceDictionary x:Key="Light">
+                                <SolidColorBrush x:Key="ToggleButtonBackground" Color="Transparent"/>
+                                <SolidColorBrush x:Key="ToggleButtonBackgroundPointerOver" Color="#0D000000"/>
+                                <SolidColorBrush x:Key="ToggleButtonBackgroundPressed" Color="#17000000"/>
+                                <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="#FFFFFFFF"/>
+                                <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="#FFF9F9FB"/>
+                                <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPressed" Color="#FFF2F2F7"/>
+                                <SolidColorBrush x:Key="ToggleButtonForeground" Color="#BA3C3C43"/>
+                                <SolidColorBrush x:Key="ToggleButtonForegroundPointerOver" Color="#FF000000"/>
+                                <SolidColorBrush x:Key="ToggleButtonForegroundPressed" Color="#FF000000"/>
+                                <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#FF000000"/>
+                                <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="#FF000000"/>
+                                <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPressed" Color="#FF000000"/>
+                                <SolidColorBrush x:Key="ToggleButtonBorderBrush" Color="Transparent"/>
+                                <SolidColorBrush x:Key="ToggleButtonBorderBrushPointerOver" Color="Transparent"/>
+                                <SolidColorBrush x:Key="ToggleButtonBorderBrushPressed" Color="Transparent"/>
+                                <SolidColorBrush x:Key="ToggleButtonBorderBrushChecked" Color="#14000000"/>
+                                <SolidColorBrush x:Key="ToggleButtonBorderBrushCheckedPointerOver" Color="#1F000000"/>
+                              </ResourceDictionary>
+                              <ResourceDictionary x:Key="HighContrast"/>
+                            </ResourceDictionary.ThemeDictionaries>
+                          </ResourceDictionary>
+                        </Grid.Resources>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition/>
+                          <ColumnDefinition/>
+                          <ColumnDefinition/>
+                          <ColumnDefinition/>
+                        </Grid.ColumnDefinitions>
+                      </Grid>
+                    </Border>
+                  </StackPanel>
+                </StackPanel>
+              </Border>
+
+              <!-- 带 3：非对称底部信息行（运行动态 + 链路与场景） -->
+              <Grid x:Name="CompanionGrid" ColumnSpacing="16" RowSpacing="12">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="1.25*"/>
+                  <ColumnDefinition Width="0.85*"/>
+                </Grid.ColumnDefinitions>
+                <Grid.RowDefinitions>
+                  <RowDefinition Height="Auto"/>
+                  <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+
+                <Border x:Name="RecentCard" Grid.Row="0" Grid.Column="0" Style="{StaticResource Card}" CornerRadius="16" Padding="20,16">
+                  <StackPanel x:Name="RecentControls" Spacing="10">
+                    <Grid ColumnSpacing="8">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBlock Grid.Column="0" Text="运行动态" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                      <Button Grid.Column="1"
                               x:Name="Mark"
                               Content="标记卡顿"
                               Click="MarkClick"
@@ -604,7 +555,7 @@
                               Padding="10,4"
                               FontSize="12"
                               VerticalAlignment="Center"/>
-                      <Button Grid.Column="3"
+                      <Button Grid.Column="2"
                               x:Name="OpenHistory"
                               Click="OpenLogsClick"
                               Background="Transparent"
@@ -619,10 +570,59 @@
                         </StackPanel>
                       </Button>
                     </Grid>
-                  </Grid>
+                    <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+                    <TextBlock x:Name="Recent"
+                               LineHeight="22"
+                               Typography.NumeralAlignment="Tabular"
+                               Text="等待连接记录"
+                               Style="{StaticResource Subtle}"/>
+                  </StackPanel>
+                </Border>
+
+                <Border x:Name="LinkStatusCard" Grid.Row="0" Grid.Column="1" Style="{StaticResource Card}" CornerRadius="16" Padding="20,16">
+                  <StackPanel Spacing="10">
+                    <Grid ColumnSpacing="8">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                      </Grid.ColumnDefinitions>
+                      <TextBlock Grid.Column="0" Text="链路与场景" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                      <Button Grid.Column="1"
+                              Click="OpenSceneSettingsClick"
+                              Background="Transparent"
+                              BorderThickness="0"
+                              CornerRadius="8"
+                              Padding="8,4"
+                              VerticalAlignment="Center"
+                              AutomationProperties.Name="前往场景设置">
+                        <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                          <TextBlock Text="设置" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                          <FontIcon Glyph="&#xE76C;" FontSize="10" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                        </StackPanel>
+                      </Button>
+                    </Grid>
+                    <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+                    <Grid ColumnSpacing="12" RowSpacing="8">
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                      </Grid.ColumnDefinitions>
+                      <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                      </Grid.RowDefinitions>
+                      <TextBlock Grid.Row="0" Grid.Column="0" Text="实时耗时" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                      <TextBlock x:Name="LiveLatencyValue" Grid.Row="0" Grid.Column="1" Text="待机就绪" FontSize="12" Typography.NumeralAlignment="Tabular" HorizontalAlignment="Right" TextAlignment="Right" VerticalAlignment="Center"/>
+                      <TextBlock Grid.Row="1" Grid.Column="0" Text="音画校准" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                      <TextBlock x:Name="LiveCalibrationValue" Grid.Row="1" Grid.Column="1" Text="跟随 240 ms" FontSize="12" Typography.NumeralAlignment="Tabular" HorizontalAlignment="Right" TextAlignment="Right" VerticalAlignment="Center"/>
+                      <TextBlock Grid.Row="2" Grid.Column="0" Text="场景保护" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                      <TextBlock x:Name="LiveRulesValue" Grid.Row="2" Grid.Column="1" Text="自动重连 · 避让" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" TextTrimming="CharacterEllipsis" HorizontalAlignment="Right" TextAlignment="Right" VerticalAlignment="Center"/>
+                    </Grid>
+                  </StackPanel>
                 </Border>
               </Grid>
-            </Grid>
+            </StackPanel>
 
             <!-- ==================== 第 2 页：运行记录 ==================== -->
             <StackPanel x:Name="LogPage" Visibility="Collapsed" Spacing="16">

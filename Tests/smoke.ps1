@@ -124,14 +124,15 @@ try {
             foreach($rect in @($name,$edit,$speakers,$connect,$volume,$slider,$field,$recent)){
                 Assert ($rect.Left -ge $viewport.Left-1 -and $rect.Right -le $viewport.Right+1) 'Playback detail outside the horizontal viewport'
             }
-            Assert ($edit.Bottom -le $volume.Top+1 -and $connect.Bottom -le $volume.Top+1) 'Hero stage overlaps control deck'
+            Assert ($edit.Bottom -le $volume.Top+1 -and $connect.Bottom -le $volume.Top+1) 'Hero banner overlaps control panel'
+            Assert ($volume.Bottom -le $field.Top+1 -and $field.Bottom -le $slider.Bottom) 'Volume row overlaps latency row'
+            Assert ($slider.Bottom -le $recent.Top+1) 'Control panel overlaps companion cards'
             if($sideBySide){
-                Assert ($volume.Right -le $slider.Left+1) 'Volume section is not left of latency section'
-                Assert ($volume.Bottom -le $recent.Top+1 -and $slider.Bottom -le $recent.Top+1) 'Controls overlap docked activity bar'
-                Assert ($recent.Bottom -ge ($viewport.Top + $viewport.Height * 0.68)) 'Playback layout left excessive empty bottom space'
-            }else{
-                Assert ($volume.Bottom -le $field.Top+1 -and $field.Bottom -le $slider.Bottom) 'Volume section did not stack above latency in narrow layout'
-                Assert ($slider.Bottom -le $recent.Top+1) 'Latency section overlaps docked activity bar in narrow layout'
+                $liveLat=(Element 'LiveLatencyValue').Current.BoundingRectangle
+                Assert (!$liveLat.IsEmpty -and $recent.Right -le $liveLat.Left+1) 'Companion cards are not side-by-side'
+                Assert ($edit.Right -le $connect.Left+1) 'Hero banner is not horizontal'
+                Assert ($name.Top -le ($viewport.Top + $viewport.Height * 0.25)) 'Top hero banner left excessive empty top space'
+                Assert ($recent.Bottom -ge ($viewport.Top + $viewport.Height * 0.62)) 'Playback layout left excessive empty bottom space'
             }
         }
         $windowPattern=$root.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern)
