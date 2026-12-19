@@ -100,6 +100,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
     void LoadMainView(string assets)
     {
         InitializeComponent();
+        VersionHeading.Text = $"WinPod v{UpdateChecker.CurrentAppVersion()}";
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBarDragArea);
         if (AppWindowTitleBar.IsCustomizationSupported())
@@ -710,6 +711,56 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
                 return;
             }
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", target) { UseShellExecute = true });
+        }
+        catch (Exception ex)
+        {
+            ShowError(ex.Message);
+        }
+    }
+
+    async void CheckUpdateClick(object sender, RoutedEventArgs e)
+    {
+        CheckUpdateButton.IsEnabled = false;
+        UpdateStatusText.Text = "正在检查最新版本…";
+        try
+        {
+            var result = await UpdateChecker.CheckLatestAsync(UpdateChecker.CurrentAppVersion());
+            if (closed) return;
+            UpdateStatusText.Text = result.Message;
+
+            if (result.Status == UpdateStatus.UpdateAvailable)
+            {
+                var dialog = new ContentDialog
+                {
+                    Title = $"发现新版本 v{result.LatestVersion}",
+                    Content = $"当前版本：v{result.CurrentVersion}\n最新版本：v{result.LatestVersion}\n\n国内网络若打不开 GitHub，可启用代理后再下载。\n首次运行安装包或新版本时，若出现 Windows SmartScreen 提示「Windows 已保护你的电脑」，请点击「更多信息」→「仍要运行」。",
+                    PrimaryButtonText = "打开下载页",
+                    CloseButtonText = "暂不更新",
+                    DefaultButton = ContentDialogButton.Primary,
+                    XamlRoot = Root.XamlRoot,
+                    RequestedTheme = Root.RequestedTheme
+                };
+                if (await dialog.ShowAsync() == ContentDialogResult.Primary)
+                {
+                    OpenExternalUrl(result.ReleaseUrl);
+                }
+            }
+        }
+        finally
+        {
+            if (!closed) CheckUpdateButton.IsEnabled = true;
+        }
+    }
+
+    void OpenReleasesClick(object sender, RoutedEventArgs e) => OpenExternalUrl(UpdateChecker.LatestReleaseUrl);
+
+    void OpenVbCableClick(object sender, RoutedEventArgs e) => OpenExternalUrl(UpdateChecker.VbCablePageUrl);
+
+    void OpenExternalUrl(string url)
+    {
+        try
+        {
+            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(url) { UseShellExecute = true });
         }
         catch (Exception ex)
         {

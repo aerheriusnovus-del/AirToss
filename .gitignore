@@ -6,6 +6,8 @@ Native/obj/
 Native/WinPod.Audio.dll
 Native/verify_dsp.exe
 dist/
+dist-installer/
+Installer/staging/
 backups/
 .vs/
 *.user

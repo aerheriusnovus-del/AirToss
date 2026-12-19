@@ -1184,6 +1184,26 @@
                     </Grid>
                   </Border>
                 </StackPanel>
+
+                <TextBlock Text="关于与更新" Style="{StaticResource SectionLabel}"/>
+                <Border Style="{StaticResource SettingsCard}">
+                  <Grid ColumnSpacing="12">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto"/>
+                      <ColumnDefinition Width="*"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <FontIcon Style="{StaticResource RowIcon}" Glyph="&#xE946;"/>
+                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                      <TextBlock x:Name="VersionHeading" Text="WinPod" Style="{StaticResource CardHeading}"/>
+                      <TextBlock x:Name="UpdateStatusText" Text="点击检查 GitHub 最新版本" Style="{StaticResource Subtle}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                      <Button x:Name="CheckUpdateButton" Content="检查更新" Click="CheckUpdateClick" CornerRadius="4"/>
+                      <Button Content="GitHub 发布页" Click="OpenReleasesClick" CornerRadius="4"/>
+                    </StackPanel>
+                  </Grid>
+                </Border>
               </StackPanel>
 
               <!-- 子页 2：音频 -->
@@ -1227,6 +1247,7 @@
                         <ComboBox Grid.Column="1" x:Name="SpeakerList" CornerRadius="4" Header="断开后使用" DisplayMemberPath="Name" HorizontalAlignment="Stretch"/>
                       </Grid>
                       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8">
+                        <Button Content="获取 VB-CABLE…" Click="OpenVbCableClick" CornerRadius="4" ToolTipService.ToolTip="打开 VB-Audio 官方下载页（用于逐程序均衡器）"/>
                         <Button Content="刷新设备" Click="RefreshStudioClick" CornerRadius="4"/>
                         <Button Content="保存默认输出" Click="SaveOutputs" Style="{StaticResource AccentButtonStyle}" CornerRadius="4"/>
                       </StackPanel>

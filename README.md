@@ -4,14 +4,15 @@
 
 把 Windows 11 的系统音频或单个应用的音频通过局域网 AirPlay 2 发送到 HomePod，并直接使用键盘音量键和任务栏调节音箱音量。
 
-[下载 v0.2.0 免安装版（Windows x64）](https://github.com/aerheriusnovus-del/WinPod/releases/download/v0.2.0/WinPod-0.2.0-win-x64.zip) · [全部 Releases](https://github.com/aerheriusnovus-del/WinPod/releases) · [中文安装指南](INSTALL.zh-CN.md) · [浏览器同步扩展](BrowserExtension/README.md)
+[下载安装包 / 发布版（Windows x64）](https://github.com/aerheriusnovus-del/WinPod/releases) · [全部 Releases](https://github.com/aerheriusnovus-del/WinPod/releases) · [中文安装指南（含 SmartScreen 与 VB-CABLE 说明）](INSTALL.zh-CN.md) · [浏览器同步扩展](BrowserExtension/README.md)
 
 WinPod 由四个部分组成：Rust 音频引擎负责 HAP/AirPlay 2 配对认证、ALAC 编码、PTP 时钟同步与 WASAPI 回环采集；C++ 原生库负责系统输出设备切换、进程回环采集和十段 Biquad 滤波；WinForms 托盘宿主常驻后台管理会话与音量监听（空闲私有内存约 15–17 MiB）；WinUI 3 主窗口按需启动，关闭后不影响后台播放。
 
 ## 安装与运行环境
 
 - **系统要求**：Windows 11 x64（逐程序进程回环采集需要 Windows 内部版本 20348 及以上）。
-- **免安装便携包**：[v0.2.0 Release 压缩包](https://github.com/aerheriusnovus-del/WinPod/releases/tag/v0.2.0)使用 `build.ps1 -Portable` 构建，已包含 .NET 10 与 Windows App SDK 1.8 运行时。解压后直接运行 `WinPod.exe`（移动位置时请保留整个文件夹）。
+- **一键安装版（推荐）**：下载 `WinPod-Setup-*-x64.exe`，已内置 `.NET 10` 与 `Windows App SDK 1.8` 运行时；提供重复安装检测、卸载重装引导、内置在线更新检查及可选 VB-CABLE 引导。首次运行若遇 Windows SmartScreen 提示「Windows 已保护你的电脑」，点击 **「更多信息 → 仍要运行」**（详细步骤见 [INSTALL.zh-CN.md](INSTALL.zh-CN.md)）。
+- **免安装便携包**：[GitHub Releases 压缩包](https://github.com/aerheriusnovus-del/WinPod/releases)使用 `build.ps1 -Portable` 构建，同样已包含完整运行时。解压后直接运行 `WinPod.exe`（移动位置时请保留整个文件夹）。
 - **声卡准备**：
   - **免虚拟声卡直连**：不安装任何虚拟声卡也能使用。连接时保持 Windows 当前默认输出不变，直接回环采集该物理输出设备，同时将电脑本地扬声器静音；断开或异常退出后恢复原有的音量与静音状态。该模式下系统里如果没有可用的虚拟声卡通道，无法开启逐程序均衡器。
   - **单套 VB-CABLE（完整功能推荐）**：安装一套基础版 [VB-CABLE](https://vb-audio.com/Cable/) 并重启即可。连接后自动切换系统默认输出到 `CABLE Input`，并用同一驱动自带的 `CABLE In 16ch` 端点承担逐程序均衡的干声中转，不需要额外安装 Hi-Fi Cable（如已安装 Hi-Fi Cable 仍保留兼容回退）。
@@ -78,6 +79,9 @@ pwsh -NoProfile -File .\build.ps1
 
 # 自包含便携构建（内置 .NET 10 与 Windows App SDK 运行时）
 pwsh -NoProfile -File .\build.ps1 -Portable
+
+# 生成一键安装程序（dist-installer\WinPod-Setup-<Version>-x64.exe，内置便携运行时与卸载程序）
+pwsh -NoProfile -File .\Build-Installer.ps1
 
 # 同时同步桌面快捷方式（仅作用于默认 dist\ 输出目录）
 pwsh -NoProfile -File .\build.ps1 -DesktopShortcut
