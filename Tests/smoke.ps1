@@ -117,18 +117,19 @@ try {
             $speakers=(Element 'Speakers').Current.BoundingRectangle
             $connect=(Element 'ConnectButton').Current.BoundingRectangle
             $volume=(Element 'Volume').Current.BoundingRectangle
-            Assert (!$edit.IsEmpty -and !$speakers.IsEmpty -and !$connect.IsEmpty -and !$volume.IsEmpty) 'Speaker details or volume controls are clipped'
-            foreach($rect in @($name,$edit,$speakers,$connect,$volume)){
+            $recent=(Element 'Recent').Current.BoundingRectangle
+            Assert (!$edit.IsEmpty -and !$speakers.IsEmpty -and !$connect.IsEmpty -and !$volume.IsEmpty -and !$recent.IsEmpty) 'Speaker details or console controls are clipped'
+            foreach($rect in @($name,$edit,$speakers,$connect,$volume,$recent)){
                 Assert ($rect.Left -ge $viewport.Left-1 -and $rect.Right -le $viewport.Right+1) 'Playback detail outside the horizontal viewport'
             }
-            Assert ($connect.Bottom -le $volume.Top+1) 'Basic information and volume cards overlap'
             if($sideBySide){
                 $slider=(Element 'LatencySlider').Current.BoundingRectangle
                 $field=(Element 'LatencyNumber').Current.BoundingRectangle
-                Assert ($edit.Right -le $volume.Left+1 -and $speakers.Right -le $volume.Left+1) 'Device portrait not left of the detail cards'
-                Assert (!$slider.IsEmpty -and !$field.IsEmpty -and $volume.Bottom -le $field.Top+1 -and $field.Bottom -le $slider.Bottom) 'Latency card missing or overlaps volume'
+                Assert ($edit.Right -le $volume.Left+1 -and $connect.Right -le $volume.Left+1) 'Hero stage not left of control console'
+                Assert (!$slider.IsEmpty -and !$field.IsEmpty -and $volume.Bottom -le $field.Top+1 -and $field.Bottom -le $slider.Bottom) 'Latency section missing or overlaps volume'
+                Assert ($slider.Bottom -le $recent.Top+1) 'Recent activity overlaps latency controls'
             }else{
-                Assert ($edit.Bottom -le $connect.Top+1 -and $speakers.Bottom -le $connect.Top+1) 'Narrow layout did not stack the speaker portrait over basic information'
+                Assert ($edit.Bottom -le $volume.Top+1 -and $connect.Bottom -le $volume.Top+1) 'Narrow layout did not stack hero stage over control console'
             }
         }
         $windowPattern=$root.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern)

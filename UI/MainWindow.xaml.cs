@@ -1,6 +1,7 @@
 using Microsoft.UI;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
@@ -378,19 +379,24 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
 
             Speakers.IsEnabled = !state.Active;
             RenderPortrait(state);
-            DeviceNote.Text = state.Active
-                ? "音箱已连接。断开后可以切换播放设备。"
-                : state.Devices.Length == 0
-                    ? "请确认音箱与电脑位于同一局域网，也可以手动添加地址。"
-                    : Selected is { IsStereo: true, Complete: false }
-                        ? $"{Selected.Name} 当前只有 {Selected.Members?.Length ?? 0}/2 台成员在线，需两台都在线才可连接。"
-                        : Selected is { Busy: true }
-                            ? $"{Selected.Name} 当前正被其他设备占用，点击连接时将先询问是否接管。"
-                            : $"发现 {state.Devices.Length} 台设备，选定后即可连接。";
-            if (Selected is { IsStereo: true } stereo)
+            if (state.Devices.Length == 0)
+            {
+                DeviceNote.Text = "请确认音箱与电脑在同一局域网，或通过「管理」手动添加";
+                DeviceNote.Visibility = Visibility.Visible;
+            }
+            else if (Selected is { IsStereo: true, Complete: false })
+            {
+                DeviceNote.Text = $"立体声成员 {Selected.Members?.Length ?? 0}/2 在线，需全部在线后连接";
+                DeviceNote.Visibility = Visibility.Visible;
+            }
+            else
+            {
+                DeviceNote.Visibility = Visibility.Collapsed;
+            }
+            if (Selected is { IsStereo: true, Complete: false } stereo)
             {
                 string memberText = stereo.Members is { Length: > 0 } ? string.Join(" / ", stereo.Members) : "暂无在线成员";
-                StereoMembersNote.Text = $"立体声成员（{stereo.Members?.Length ?? 0}/2 在线）：{memberText}";
+                StereoMembersNote.Text = memberText;
                 StereoMembersNote.Visibility = Visibility.Visible;
             }
             else
@@ -406,7 +412,9 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
                 : transitional
                     ? (darkTheme ? Color.FromArgb(255, 255, 159, 10) : Color.FromArgb(255, 201, 112, 0))
                     : (darkTheme ? Color.FromArgb(255, 48, 209, 88) : Color.FromArgb(255, 36, 138, 61));
-            Light.Fill = new SolidColorBrush(statusColor);
+            var statusBrush = new SolidColorBrush(statusColor);
+            Light.Fill = statusBrush;
+            HeroLight.Fill = statusBrush;
             ConnectButton.Content = state.Active ? "断开" : Selected != null ? "连接" : "添加音箱";
             ConnectButton.IsEnabled = state.Active || Selected == null || Selected.Complete;
             if (Application.Current.Resources.TryGetValue("AccentButtonStyle", out var accentRes) && accentRes is Style accentStyle)
@@ -416,7 +424,6 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             string hotkeyText = state.HotkeyReady && state.Hotkey.Length > 0 ? Chord.Label(state.Hotkey) : "";
             HotkeyBadge.Text = hotkeyText;
             HotkeyPill.Visibility = hotkeyText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
-            DeviceCountBadge.Text = state.Devices.Length > 0 ? $"{state.Devices.Length} 台" : "未发现";
             Pair.IsEnabled = !state.Active && Selected != null && Selected.Complete;
             Forget.Visibility = Selected?.Id.StartsWith("manual:") == true && !state.Active ? Visibility.Visible : Visibility.Collapsed;
             RemoveStereo.Visibility = Selected?.IsCustomStereo == true && !state.Active ? Visibility.Visible : Visibility.Collapsed;
@@ -434,7 +441,10 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
                 VolumeValue.Text = state.Volume is int level ? $"{level}%" : "—";
             }
 
-            Mute.Content = state.Volume == 0 ? "恢复" : "静音";
+            MuteIcon.Glyph = state.Volume == 0 ? "\uE74F" : "\uE767";
+            string muteLabel = state.Volume == 0 ? "恢复音量" : "静音";
+            ToolTipService.SetToolTip(Mute, muteLabel);
+            AutomationProperties.SetName(Mute, muteLabel);
             Mute.IsEnabled = state.CanMute;
             Mark.IsEnabled = LogMark.IsEnabled = state.Active;
             SyncLatency();
@@ -870,6 +880,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         {
             pages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
         }
+        PlaybackToolbar.Visibility = page == AppPage.Playback ? Visibility.Visible : Visibility.Collapsed;
         RoutingBar.Visibility = page == AppPage.Mixer ? Visibility.Visible : Visibility.Collapsed;
         PageTitle.Text = PageNames[index];
         CrumbParent.Visibility = CrumbChevron.Visibility = page == AppPage.Playback ? Visibility.Collapsed : Visibility.Visible;
