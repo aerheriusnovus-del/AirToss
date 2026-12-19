@@ -34,6 +34,9 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
     bool motionPaused;
     bool windowMinimized;
     bool? compactLayout;
+    AppPage currentPage = AppPage.Playback;
+    SettingsTab currentSettingsTab = SettingsTab.General;
+    bool navigating;
     DateTime lastTimelineEvent;
     WindowMotion? motion;
     RectInt32 normal;
@@ -114,7 +117,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             windowMinimized = presenter.State == OverlappedPresenterState.Minimized;
         }
 
-        Navigation.SelectedIndex = Environment.GetCommandLineArgs().Contains("--settings") ? 5 : 0;
+        SelectPage(Environment.GetCommandLineArgs().Contains("--settings") ? AppPage.Settings : AppPage.Playback);
         BuildEqualizer();
         timer.Tick += async (_, _) => await Refresh();
 
@@ -134,7 +137,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
                 }
             },
             RememberPosition,
-            () => Navigation.SelectedIndex = 5);
+            () => SelectPage(AppPage.Settings));
 
         AppWindow.Changed += (_, _) =>
         {
@@ -261,7 +264,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         refreshing = true;
         try
         {
-            bool history = Navigation.SelectedIndex == 2;
+            bool history = currentPage == AppPage.Logs;
             var reply = await Wire.Send(new Command("state", Value: history ? 1 : 0));
             if (!closed && !motionPaused && !windowMinimized && reply.State is { } state)
             {
@@ -270,13 +273,13 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
                     recentHead = state.Events.FirstOrDefault();
                     expandedRecent = FormatRecent(state.Events);
                 }
-                if (Navigation.SelectedIndex == 0)
+                if (currentPage == AppPage.Playback)
                 {
                     ShowRecent(state);
                 }
                 missedPolls = 0;
                 ClearWarning(ContactWarning);
-                if (panel?.Revision != state.Revision || (Navigation.SelectedIndex == 2 && historyRevision != state.Revision))
+                if (panel?.Revision != state.Revision || (currentPage == AppPage.Logs && historyRevision != state.Revision))
                 {
                     Render(state);
                 }
@@ -404,7 +407,8 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
                     ? (darkTheme ? Color.FromArgb(255, 255, 159, 10) : Color.FromArgb(255, 201, 112, 0))
                     : (darkTheme ? Color.FromArgb(255, 48, 209, 88) : Color.FromArgb(255, 36, 138, 61));
             Light.Fill = new SolidColorBrush(statusColor);
-            ConnectButton.Content = state.Active ? "断开" : Selected != null ? "连接" : "选择设备";
+            ConnectButton.Content = state.Active ? "断开" : Selected != null ? "连接" : "添加音箱";
+            ConnectButton.IsEnabled = state.Active || Selected == null || Selected.Complete;
             if (Application.Current.Resources.TryGetValue("AccentButtonStyle", out var accentRes) && accentRes is Style accentStyle)
             {
                 ConnectButton.Style = state.Active ? null : accentStyle;
@@ -413,11 +417,12 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             HotkeyBadge.Text = hotkeyText;
             HotkeyPill.Visibility = hotkeyText.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
             DeviceCountBadge.Text = state.Devices.Length > 0 ? $"{state.Devices.Length} 台" : "未发现";
-            DeviceConnect.Content = state.Active ? "断开" : "连接";
-            DeviceConnect.IsEnabled = state.Active || (Selected != null && Selected.Complete);
             Pair.IsEnabled = !state.Active && Selected != null && Selected.Complete;
             Forget.Visibility = Selected?.Id.StartsWith("manual:") == true && !state.Active ? Visibility.Visible : Visibility.Collapsed;
             RemoveStereo.Visibility = Selected?.IsCustomStereo == true && !state.Active ? Visibility.Visible : Visibility.Collapsed;
+            SpeakerDestructiveSep.Visibility = (Forget.Visibility == Visibility.Visible || RemoveStereo.Visibility == Visibility.Visible)
+                ? Visibility.Visible
+                : Visibility.Collapsed;
 
             Volume.IsEnabled = state.Volume.HasValue;
             if (!volumeSending && !pendingVolume.HasValue && state.Volume.HasValue)
@@ -462,7 +467,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
                 }
             }
 
-            if (Navigation.SelectedIndex == 2 && historyRevision != state.Revision)
+            if (currentPage == AppPage.Logs && historyRevision != state.Revision)
             {
                 historyRevision = state.Revision;
                 if (state.Events.FirstOrDefault()?.Time is { } newest && newest != lastTimelineEvent)
@@ -502,7 +507,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
     {
         if (panel?.Active != true && Selected == null)
         {
-            Navigation.SelectedIndex = 1;
+            AddSpeaker(sender, e);
             return;
         }
         await Act(panel?.Active == true ? new Command("stop") : new Command("connect", Selected?.Id));
@@ -772,62 +777,130 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         }
     }
 
+    void SelectPage(AppPage page, SettingsTab? settingsTab = null)
+    {
+        if (SettingsPage == null) return;
+        navigating = true;
+        try
+        {
+            Navigation.SelectedIndex = page == AppPage.Settings ? -1 : (int)page;
+            SettingsNavigation.SelectedIndex = page == AppPage.Settings ? 0 : -1;
+        }
+        finally
+        {
+            navigating = false;
+        }
+        _ = SwitchPageAsync(page, settingsTab);
+    }
+
     async void Navigate(object sender, SelectionChangedEventArgs args)
     {
-        if (SettingsPage == null)
+        if (navigating || SettingsPage == null || Navigation.SelectedIndex is < 0 or > 2) return;
+        navigating = true;
+        try
         {
-            return;
+            SettingsNavigation.SelectedIndex = -1;
         }
-        var pages = new[] { PlaybackPage, DevicesPage, LogPage, RoutingPage, AppearancePage, SettingsPage };
-        int index = Navigation.SelectedIndex;
-        if (index < 0 || index >= pages.Length)
+        finally
         {
-            return;
+            navigating = false;
         }
+        await SwitchPageAsync((AppPage)Navigation.SelectedIndex);
+    }
+
+    async void NavigateSettings(object sender, SelectionChangedEventArgs args)
+    {
+        if (navigating || SettingsPage == null || SettingsNavigation.SelectedIndex != 0) return;
+        navigating = true;
+        try
+        {
+            Navigation.SelectedIndex = -1;
+        }
+        finally
+        {
+            navigating = false;
+        }
+        await SwitchPageAsync(AppPage.Settings);
+    }
+
+    void SettingsTabClick(object sender, RoutedEventArgs e)
+    {
+        var tab = (sender as FrameworkElement)?.Tag switch
+        {
+            "audio" => SettingsTab.Audio,
+            "automation" => SettingsTab.Automation,
+            "appearance" => SettingsTab.Appearance,
+            _ => SettingsTab.General
+        };
+        _ = ApplySettingsTabAsync(tab);
+    }
+
+    void OpenAudioSettingsClick(object sender, RoutedEventArgs e) => SelectPage(AppPage.Settings, SettingsTab.Audio);
+
+    async Task ApplySettingsTabAsync(SettingsTab tab)
+    {
+        currentSettingsTab = tab;
+        SettingsGeneralPanel.Visibility = tab == SettingsTab.General ? Visibility.Visible : Visibility.Collapsed;
+        SettingsAudioPanel.Visibility = tab == SettingsTab.Audio ? Visibility.Visible : Visibility.Collapsed;
+        SettingsAutomationPanel.Visibility = tab == SettingsTab.Automation ? Visibility.Visible : Visibility.Collapsed;
+        AppearancePage.Visibility = tab == SettingsTab.Appearance ? Visibility.Visible : Visibility.Collapsed;
+        TabGeneral.IsChecked = tab == SettingsTab.General;
+        TabAudio.IsChecked = tab == SettingsTab.Audio;
+        TabAutomation.IsChecked = tab == SettingsTab.Automation;
+        TabAppearance.IsChecked = tab == SettingsTab.Appearance;
+        SettingsBar.Visibility = currentPage == AppPage.Settings && tab != SettingsTab.Appearance
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+        DetailScroll.ChangeView(null, 0, null, true);
+        if (tab == SettingsTab.Audio)
+        {
+            await LoadStudio();
+        }
+    }
+
+    async Task SwitchPageAsync(AppPage page, SettingsTab? settingsTab = null)
+    {
+        var previous = currentPage;
+        currentPage = page;
+        var pages = new[] { PlaybackPage, RoutingPage, LogPage, SettingsPage };
+        int index = (int)page;
 
         PageEntrance.Stop();
         for (int i = 0; i < pages.Length; i++)
         {
             pages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
         }
-        RoutingBar.Visibility = index == 3 ? Visibility.Visible : Visibility.Collapsed;
-        SettingsBar.Visibility = index == 5 ? Visibility.Visible : Visibility.Collapsed;
+        RoutingBar.Visibility = page == AppPage.Mixer ? Visibility.Visible : Visibility.Collapsed;
         PageTitle.Text = PageNames[index];
-        CrumbParent.Visibility = CrumbChevron.Visibility = index == 0 ? Visibility.Collapsed : Visibility.Visible;
+        CrumbParent.Visibility = CrumbChevron.Visibility = page == AppPage.Playback ? Visibility.Collapsed : Visibility.Visible;
         DetailScroll.ChangeView(null, 0, null, true);
 
-        if (Root.IsLoaded && args.RemovedItems.Count > 0 && uiSettings.AnimationsEnabled)
+        if (Root.IsLoaded && previous != page && uiSettings.AnimationsEnabled)
         {
             PageEntrance.Begin();
         }
-        if (index == 0 && panel != null)
+        if (page == AppPage.Settings)
         {
-            ShowRecent(panel);
-            await Refresh();
+            await ApplySettingsTabAsync(settingsTab ?? currentSettingsTab);
         }
-        if (index == 3)
+        else
         {
-            await LoadStudio();
+            SettingsBar.Visibility = Visibility.Collapsed;
+            if (page == AppPage.Playback && panel != null)
+            {
+                ShowRecent(panel);
+                await Refresh();
+            }
+            else if (page == AppPage.Mixer)
+            {
+                await LoadStudio();
+            }
+            else if (page == AppPage.Logs && panel != null)
+            {
+                historyRevision = -1;
+                await Refresh();
+            }
         }
-        if (index == 2 && panel != null)
-        {
-            historyRevision = -1;
-            await Refresh();
-        }
-    }
-
-    void OpenDevicesClick(object sender, RoutedEventArgs e) => Navigation.SelectedIndex = 1;
-
-    void DevicesGridSizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        if (DevicesAddCard == null || DevicesStereoCard == null || e.NewSize.Width < 1) return;
-        bool stack = e.NewSize.Width < 560;
-        Grid.SetRow(DevicesAddCard, 0);
-        Grid.SetColumn(DevicesAddCard, 0);
-        Grid.SetColumnSpan(DevicesAddCard, stack ? 2 : 1);
-        Grid.SetRow(DevicesStereoCard, stack ? 1 : 0);
-        Grid.SetColumn(DevicesStereoCard, stack ? 0 : 1);
-        Grid.SetColumnSpan(DevicesStereoCard, stack ? 2 : 1);
     }
 
     void WindowSizeChanged(object sender, SizeChangedEventArgs e)
@@ -840,7 +913,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         bool compact = width < 820;
         bool maximized = IsMaximized;
         SetPlaybackScale(maximized && width >= 820 && e.NewSize.Height >= 540);
-        if (panel != null && Navigation.SelectedIndex == 0)
+        if (panel != null && currentPage == AppPage.Playback)
         {
             ShowRecent(panel);
         }
@@ -855,7 +928,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             return;
         }
         compactLayout = compact;
-        foreach (var label in new[] { BrandName, Status, NavPlay, NavDevices, NavLogs, NavRouting, NavAppearance, NavSettings })
+        foreach (var label in new[] { BrandName, Status, NavPlay, NavMixer, NavLogs, NavSettings })
         {
             label.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -884,7 +957,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
 
     void DrawChart()
     {
-        if (Chart == null || Navigation.SelectedIndex != 2 || panel == null)
+        if (Chart == null || currentPage != AppPage.Logs || panel == null)
         {
             return;
         }
@@ -1008,7 +1081,9 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
                 "WinPod 运行记录",
                 $"目标延迟 {data.Latency} ms · 采样率 {data.Rate} Hz"
             };
-            lines.AddRange(data.Events.Reverse().Select(x => $"{x.Time:HH:mm:ss}  {x.Kind}  {x.Summary}"));
+            lines.AddRange(data.Events.Reverse().Select(x => string.IsNullOrWhiteSpace(x.Details)
+                ? $"{x.Time:HH:mm:ss}  {x.Kind}  {x.Summary}"
+                : $"{x.Time:HH:mm:ss}  {x.Kind}  {x.Summary}  |  {x.Details}"));
             lines.Add("时间 / 本地采集至发送 p95(ms) / 网络反馈(ms) / 采集欠载累计 / 补发过期累计");
             lines.AddRange(data.Samples.Select(x => $"{x.Time:HH:mm:ss}  {x.LocalMs:F1}  {x.NetworkMs:F1}  {x.Underruns}  {x.Expired}"));
             await File.WriteAllLinesAsync(file.Path, lines, Encoding.UTF8);

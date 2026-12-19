@@ -114,20 +114,21 @@ try {
             $viewport=(Element 'DetailScroll').Current.BoundingRectangle
             $edit=(Element 'EditSpeaker').Current.BoundingRectangle
             $name=(Element 'PlayingName').Current.BoundingRectangle
+            $speakers=(Element 'Speakers').Current.BoundingRectangle
             $connect=(Element 'ConnectButton').Current.BoundingRectangle
             $volume=(Element 'Volume').Current.BoundingRectangle
-            Assert (!$edit.IsEmpty -and !$connect.IsEmpty -and !$volume.IsEmpty) 'Speaker details or volume controls are clipped'
-            foreach($rect in @($name,$edit,$connect,$volume)){
+            Assert (!$edit.IsEmpty -and !$speakers.IsEmpty -and !$connect.IsEmpty -and !$volume.IsEmpty) 'Speaker details or volume controls are clipped'
+            foreach($rect in @($name,$edit,$speakers,$connect,$volume)){
                 Assert ($rect.Left -ge $viewport.Left-1 -and $rect.Right -le $viewport.Right+1) 'Playback detail outside the horizontal viewport'
             }
             Assert ($connect.Bottom -le $volume.Top+1) 'Basic information and volume cards overlap'
             if($sideBySide){
                 $slider=(Element 'LatencySlider').Current.BoundingRectangle
                 $field=(Element 'LatencyNumber').Current.BoundingRectangle
-                Assert ($edit.Right -le $volume.Left+1) 'Device portrait not left of the detail cards'
+                Assert ($edit.Right -le $volume.Left+1 -and $speakers.Right -le $volume.Left+1) 'Device portrait not left of the detail cards'
                 Assert (!$slider.IsEmpty -and !$field.IsEmpty -and $volume.Bottom -le $field.Top+1 -and $field.Bottom -le $slider.Bottom) 'Latency card missing or overlaps volume'
             }else{
-                Assert ($edit.Bottom -le $connect.Top+1) 'Narrow layout did not stack the speaker portrait over basic information'
+                Assert ($edit.Bottom -le $connect.Top+1 -and $speakers.Bottom -le $connect.Top+1) 'Narrow layout did not stack the speaker portrait over basic information'
             }
         }
         $windowPattern=$root.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern)
@@ -149,12 +150,28 @@ try {
 
         function SelectPage($page){
             $item=ByName (Element 'Navigation') $page
+            if($null -eq $item){$item=ByName (Element 'SettingsNavigation') $page}
+            Assert ($null -ne $item) "Missing navigation item: $page"
             $item.GetCurrentPattern([Windows.Automation.SelectionItemPattern]::Pattern).Select()
             WaitFor { (Element 'PageTitle').Current.Name -eq $page } "Could not navigate to $page"
         }
+        function SelectSettingsTab($tab){
+            $button=ByName $root $tab
+            Assert ($null -ne $button) "Missing settings tab: $tab"
+            $button.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern).Toggle()
+        }
         Assert ((Element 'Navigation').GetCurrentPattern([Windows.Automation.SelectionPattern]::Pattern).Current.GetSelection().Count -eq 1) 'Navigation unavailable after cold start'
-        foreach($removed in '场景','声音校准'){Assert ($null -eq (ByName (Element 'Navigation') $removed)) "Removed navigation item: $removed"}
-        foreach($page in '设备','运行记录','声音路由','设置','个性化'){SelectPage $page}
+        Assert ($null -ne (Element 'Speakers')) 'Speaker picker missing from playback page'
+        foreach($removed in '设备','声音路由','个性化','场景','声音校准'){
+            Assert ($null -eq (ByName (Element 'Navigation') $removed) -and $null -eq (ByName (Element 'SettingsNavigation') $removed)) "Removed navigation item: $removed"
+        }
+        foreach($page in '混音台','运行记录','设置'){SelectPage $page}
+        SelectSettingsTab '音频'
+        WaitFor { $null -ne (Element 'CableList') } 'Audio settings tab did not open'
+        SelectSettingsTab '场景'
+        WaitFor { $null -ne (Element 'IdleDisconnect') } 'Automation settings tab did not open'
+        SelectSettingsTab '外观'
+        WaitFor { $null -ne (Element 'AppearanceMode') } 'Appearance settings tab did not open'
         $mode=(Element 'AppearanceMode').GetCurrentPattern([Windows.Automation.SelectionPattern]::Pattern)
         Assert ($mode.Current.GetSelection()[0].Current.Name -eq '深色') 'Saved theme did not load'
         foreach($wanted in '浅色','深色','跟随系统','深色','浅色','深色'){

@@ -10,7 +10,10 @@ namespace WinPod.UI;
 
 public sealed partial class MainWindow
 {
-    static readonly string[] PageNames = ["播放", "设备", "运行记录", "声音路由", "个性化", "设置"];
+    private enum AppPage { Playback, Mixer, Logs, Settings }
+    private enum SettingsTab { General, Audio, Automation, Appearance }
+
+    static readonly string[] PageNames = ["播放", "混音台", "运行记录", "设置"];
     static readonly string[] PresetScenes = ["游戏", "观影", "听歌", "稳妥"];
     readonly DispatcherTimer latencyTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     (string? Id, int Value)? pendingLatency, sendingLatency;
@@ -76,7 +79,7 @@ public sealed partial class MainWindow
             button.FontSize = large ? 13 : 12;
             button.Padding = large ? new Thickness(8, 6, 8, 6) : new Thickness(4, 6, 4, 6);
         }
-        PhotoArea.Height = stackedPlayback == true ? 84 : large ? 236 : 184;
+        PhotoArea.Height = stackedPlayback == true ? 84 : large ? 216 : 180;
         PlayingName.FontSize = large ? 22 : 20;
     }
 
@@ -146,7 +149,7 @@ public sealed partial class MainWindow
         PlayingName.Text = name;
         FinishLabel.Text = finish?.Name ?? "";
         FinishLabel.Visibility = finish == null ? Visibility.Collapsed : Visibility.Visible;
-        EditSpeaker.IsEnabled = device != null;
+        EditSpeaker.IsEnabled = EditSpeakerMenuItem.IsEnabled = device != null;
         AutomationProperties.SetName(SpeakerPhoto, product.Name + " " + finish?.Name);
         var sampleRate = state.Rate == "48000" ? "48 kHz" : "44.1 kHz";
         var stereoTag = device?.IsStereo == true ? " · 立体声对" : "";
@@ -175,7 +178,7 @@ public sealed partial class MainWindow
     void DetailSizeChanged(object sender, SizeChangedEventArgs e)
     {
         if (DetailCards == null || e.NewSize.Width < 1) return;
-        bool stack = e.NewSize.Width < 540;
+        bool stack = e.NewSize.Width < 560;
         if (stackedPlayback == stack) return;
         stackedPlayback = stack;
         Grid.SetColumnSpan(PortraitCard, stack ? 2 : 1);
@@ -186,11 +189,12 @@ public sealed partial class MainWindow
         PortraitLayout.ColumnDefinitions[0].Width = stack ? new GridLength(88) : new GridLength(1, GridUnitType.Star);
         PortraitLayout.ColumnDefinitions[1].Width = stack ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
         Grid.SetColumnSpan(PhotoArea, stack ? 1 : 2);
-        PhotoArea.Height = stack ? 84 : largePlayback == true ? 236 : 184;
+        PhotoArea.Height = stack ? 84 : largePlayback == true ? 216 : 180;
         Grid.SetColumn(PortraitCaption, stack ? 1 : 0);
         Grid.SetRow(PortraitCaption, stack ? 0 : 1);
         Grid.SetColumnSpan(PortraitCaption, stack ? 1 : 2);
-        PortraitCaption.Margin = stack ? new Thickness(12, 0, 0, 0) : new Thickness(0, 9, 0, 0);
+        PortraitCaption.Margin = stack ? new Thickness(12, 0, 0, 0) : new Thickness(0, 12, 0, 0);
+        Grid.SetRow(SpeakerSection, stack ? 1 : 2);
     }
 
     string? LatencyId => Selected?.Id ?? panel?.Current ?? panel?.Last;
@@ -269,6 +273,6 @@ public sealed partial class MainWindow
         if (!closed && !pendingLatency.HasValue && !refreshing) SyncLatency();
     }
 
-    void OpenLogsClick(object sender, RoutedEventArgs e) => Navigation.SelectedIndex = 2;
-    void BackToPlayback(object sender, RoutedEventArgs e) => Navigation.SelectedIndex = 0;
+    void OpenLogsClick(object sender, RoutedEventArgs e) => SelectPage(AppPage.Logs);
+    void BackToPlayback(object sender, RoutedEventArgs e) => SelectPage(AppPage.Playback);
 }

@@ -159,7 +159,7 @@ public sealed partial class MainWindow
         routeReview.Tick += async (_, _) =>
         {
             routeReview.Stop();
-            if (!closed && Navigation.SelectedIndex == 3 && mixWork.IsCompleted)
+            if (!closed && currentPage == AppPage.Mixer && mixWork.IsCompleted)
             {
                 await LoadStudio();
             }
@@ -560,7 +560,7 @@ public sealed partial class MainWindow
         toneDrawQueued = DispatcherQueue.TryEnqueue(() =>
         {
             toneDrawQueued = false;
-            if (!closed && ToneGraph.IsLoaded && Navigation.SelectedIndex == 3) DrawTone();
+            if (!closed && ToneGraph.IsLoaded && currentPage == AppPage.Mixer) DrawTone();
         });
     }
 
