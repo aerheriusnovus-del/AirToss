@@ -39,21 +39,21 @@
 
 WinPod 本身支持**免虚拟声卡直连**，不装任何驱动也能直接把 Windows 声音推送到 HomePod。
 
-只有在需要使用 **「混音台 → 逐程序十段均衡器（EQ）」** 或更彻底的后台静音隔离时，才需要安装一套基础版 **VB-CABLE**（不需要额外装 Hi-Fi Cable）。由于 VB-Audio 官方许可限制，WinPod 安装包不直接内置其驱动文件。
+只有在需要使用 **「混音台 → 逐程序十段均衡器（EQ）」** 时，才需要准备虚拟声卡（若连接 HomePod 时同时切换系统默认输出并开启 EQ，主采集与均衡中转不能共用同一套虚拟声卡驱动，需安装 VB-CABLE + Hi-Fi Cable 两套驱动以避免 `0x8889000A` 占用冲突；若保持免虚拟声卡直连模式，仅安装 1 套基础版 VB-CABLE 即可支持 EQ）。由于 VB-Audio 官方许可限制，WinPod 安装包不直接内置其驱动文件。
 
 ### 下载链接
-- **官方直链（压缩包仅约 1.3 MB，中国大陆通常可直接下载）**：  
+- **VB-CABLE 官方直链（约 1.3 MB，中国大陆通常可直接下载）**：  
   [https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip](https://download.vb-audio.com/Download_CABLE/VBCABLE_Driver_Pack46.zip)
-- **VB-Audio 官网下载页（直链版本号若更新可在此获取新版）**：  
-  [https://vb-audio.com/Cable/](https://vb-audio.com/Cable/)
+- **VB-Audio 官网下载页（含 VB-CABLE 与可选的 Hi-Fi Cable & ASIO Bridge）**：  
+  [VB-CABLE 下载页](https://vb-audio.com/Cable/) · [Hi-Fi Cable 下载页](https://vb-audio.com/Cable/#DownloadASIOBridge)
 
 > 在安装向导的「可选组件：VB-CABLE 虚拟声卡」页，或 WinPod「设置 → 音频」里点击 **「获取 VB-CABLE…」** 也可以直接打开上述页面。
 
 ### 安装步骤（务必按顺序操作）
 1. **先完整解压**：右键下载得到的 `VBCABLE_Driver_Pack46.zip` →「全部解压缩」到一个普通文件夹。**切勿在压缩包预览窗口里直接双击 exe**，否则会找不到驱动文件报错。
 2. **管理员运行**：在解压后的文件夹里找到 **`VBCABLE_Setup_x64.exe`**，右键选择 **「以管理员身份运行」**。
-3. **安装驱动**：在弹窗中点击右下角 **`Install Driver`**，等待提示安装成功（期间系统声音可能会短暂切换）。
-4. **重启电脑**：**必须重启一次 Windows** 让音频端点完全注册生效；重启后在 WinPod「设置 → 音频 → 默认输出切换」中选择 `CABLE Input` 并保存即可启用逐程序均衡。
+3. **安装驱动**：在弹窗中点击右下角 **`Install Driver`**，等待提示安装成功（期间系统声音可能会短暂切换）。如需双虚拟声卡，可按相同方式安装 `HiFiCableAsioBridgeSetup.exe`。
+4. **重启电脑**：**必须重启一次 Windows** 让音频端点完全注册生效；重启后在 WinPod「设置 → 音频 → 默认输出切换」中按需配置并保存即可。
 
 ---
 
