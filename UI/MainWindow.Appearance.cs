@@ -20,20 +20,21 @@ public sealed partial class MainWindow
 {
     static readonly (string Hex, string Label)[] Swatches =
     [
-        ("#0078D4", "经典蓝"),
-        ("#2B5B84", "靛海蓝"),
-        ("#2E8B74", "鼠尾草绿"),
-        ("#D96B27", "暖阳橙"),
-        ("#C84B76", "珊瑚粉"),
-        ("#723CAB", "优雅紫")
+        ("#0071EC", "苹果蓝"),
+        ("#2B5B84", "午夜靛"),
+        ("#1F7A5C", "森林绿"),
+        ("#C85A17", "暖陶橙"),
+        ("#BF3B6A", "玫瑰红"),
+        ("#6E44B8", "薰衣草紫")
     ];
 
     AppearancePreferences preferences = new();
     readonly AccentPalette lightPalette = new(), darkPalette = new();
     readonly ComboBox themeMenu = new(), accentMenu = new();
-    readonly Border accentSample = new() { Width = 22, Height = 22, CornerRadius = new(6) };
+    readonly Border accentSample = new() { Width = 20, Height = 20, CornerRadius = new(4) };
     readonly TextBlock accentValue = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly SolidColorBrush dividerBrush = new();
+    readonly SolidColorBrush secondaryIconBrush = new();
     readonly List<(string Hex, Button Button, FontIcon Check)> swatchButtons = [];
     Grid? customColorRow;
     Rectangle? customColorDivider;
@@ -43,43 +44,45 @@ public sealed partial class MainWindow
     void InitializeAppearance(StackPanel host)
     {
         try { preferences = AppearancePreferences.Load(); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ShowError("外观设置暂时无法读取。"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ShowError("外观设置暂时无法读取"); }
 
         var palette = new ResourceDictionary();
         palette.ThemeDictionaries["Light"] = lightPalette.Brushes;
         palette.ThemeDictionaries["Dark"] = darkPalette.Brushes;
         palette.ThemeDictionaries["HighContrast"] = new ResourceDictionary();
         Root.Resources.MergedDictionaries.Add(palette);
-        if (DesktopAcrylicController.IsSupported()) SystemBackdrop = new DesktopAcrylicBackdrop();
-        else if (MicaController.IsSupported()) SystemBackdrop = new MicaBackdrop();
+        if (MicaController.IsSupported()) SystemBackdrop = new MicaBackdrop { Kind = MicaKind.BaseAlt };
+        else if (DesktopAcrylicController.IsSupported()) SystemBackdrop = new DesktopAcrylicBackdrop();
 
-        host.Spacing = 14;
+        host.Spacing = 16;
         host.Children.Add(SectionTitle("主题与色彩"));
 
         themeMenu.ItemsSource = new[] { "跟随系统", "浅色", "深色" };
         themeMenu.MinWidth = 128;
+        themeMenu.CornerRadius = new CornerRadius(8);
         AutomationProperties.SetName(themeMenu, "应用模式");
         AutomationProperties.SetAutomationId(themeMenu, "AppearanceMode");
 
         accentMenu.ItemsSource = new[] { "Windows 主题色", "自定义" };
         accentMenu.MinWidth = 128;
+        accentMenu.CornerRadius = new CornerRadius(8);
         AutomationProperties.SetName(accentMenu, "主题色来源");
         AutomationProperties.SetAutomationId(accentMenu, "AppearanceAccent");
 
-        var chip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 9 };
+        var chip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         chip.Children.Add(accentSample);
         chip.Children.Add(accentValue);
-        var pick = new Button { Content = chip, MinWidth = 128, CornerRadius = new(7) };
+        var pick = new Button { Content = chip, MinWidth = 128, CornerRadius = new(8) };
         AutomationProperties.SetName(pick, "选择自定义主题色");
         AutomationProperties.SetAutomationId(pick, "PickAccent");
         pick.Click += async (_, _) => await ChooseAccent();
 
         var groupStack = new StackPanel();
-        groupStack.Children.Add(PreferenceGroupRow("\uE793", "应用模式", "切换浅色、深色或跟随 Windows 外观。", themeMenu));
+        groupStack.Children.Add(PreferenceGroupRow("\uE793", "应用模式", "切换浅色、深色或跟随 Windows 外观", themeMenu));
         groupStack.Children.Add(GroupDivider());
-        groupStack.Children.Add(PreferenceGroupRow("\uE790", "主题色来源", "使用系统强调色或下方精选自定义色。", accentMenu));
+        groupStack.Children.Add(PreferenceGroupRow("\uE790", "主题色来源", "使用系统强调色或自定义强调色", accentMenu));
         customColorDivider = GroupDivider();
-        customColorRow = PreferenceGroupRow("\uE2B1", "自定义颜色", "打开调色盘自由选取任意强调色。", pick);
+        customColorRow = PreferenceGroupRow("\uE2B1", "自定义颜色", "从调色盘或预设色板选择颜色", pick);
         groupStack.Children.Add(customColorDivider);
         groupStack.Children.Add(customColorRow);
 
@@ -89,7 +92,7 @@ public sealed partial class MainWindow
             Child = groupStack
         });
 
-        host.Children.Add(SectionTitle("精选主题色"));
+        host.Children.Add(SectionTitle("主题色板"));
         var swatchPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
         foreach (var (hex, label) in Swatches)
         {
@@ -102,10 +105,10 @@ public sealed partial class MainWindow
             };
             var button = new Button
             {
-                Width = 38,
-                Height = 38,
+                Width = 36,
+                Height = 36,
                 Padding = new Thickness(0),
-                CornerRadius = new CornerRadius(19),
+                CornerRadius = new CornerRadius(18),
                 Background = new SolidColorBrush(ReadAccent(hex)),
                 BorderThickness = new Thickness(2),
                 BorderBrush = new SolidColorBrush(Color.FromArgb(40, 255, 255, 255)),
@@ -119,10 +122,10 @@ public sealed partial class MainWindow
             swatchButtons.Add((hex, button, check));
         }
 
-        var swatchRow = new StackPanel { Spacing = 10 };
+        var swatchRow = new StackPanel { Spacing = 12 };
         swatchRow.Children.Add(new TextBlock
         {
-            Text = "点击色块即可一键启用对应的自定义主题色。",
+            Text = "点击色块切换自定义主题色",
             Style = (Style)Root.Resources["Subtle"]
         });
         swatchRow.Children.Add(swatchPanel);
@@ -156,24 +159,28 @@ public sealed partial class MainWindow
     {
         Text = text,
         Style = (Style)Root.Resources["SectionLabel"],
-        Margin = new(4, 4, 0, -4)
+        Margin = new(4, 8, 0, -4)
     };
 
     Rectangle GroupDivider() => new()
     {
         Height = 1,
-        Margin = new(18, 0, 18, 0),
+        Margin = new(20, 0, 20, 0),
         Fill = dividerBrush
     };
 
     Grid PreferenceGroupRow(string glyph, string label, string subtitle, FrameworkElement control)
     {
-        var badge = new Border
+        var icon = new FontIcon
         {
-            Style = (Style)Root.Resources["IconBadge"],
-            Child = new FontIcon { Glyph = glyph, FontSize = 17, IsTextScaleFactorEnabled = false }
+            Glyph = glyph,
+            FontSize = 16,
+            Width = 20,
+            IsTextScaleFactorEnabled = false,
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = secondaryIconBrush
         };
-        var labels = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        var labels = new StackPanel { Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
         labels.Children.Add(new TextBlock { Text = label, Style = (Style)Root.Resources["CardHeading"] });
         labels.Children.Add(new TextBlock { Text = subtitle, Style = (Style)Root.Resources["Subtle"] });
         Grid.SetColumn(labels, 1);
@@ -181,11 +188,11 @@ public sealed partial class MainWindow
         control.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(control, 2);
 
-        var row = new Grid { ColumnSpacing = 14, Padding = new Thickness(18, 14, 18, 14) };
+        var row = new Grid { ColumnSpacing = 12, Padding = new Thickness(20, 16, 20, 16) };
         row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
-        row.Children.Add(badge);
+        row.Children.Add(icon);
         row.Children.Add(labels);
         row.Children.Add(control);
         return row;
@@ -214,7 +221,8 @@ public sealed partial class MainWindow
         };
         var selected = ReadAccent(preferences.Accent);
         Color? custom = preferences.CustomAccent ? selected : null;
-        dividerBrush.Color = dark ? Color.FromArgb(22, 255, 255, 255) : Color.FromArgb(18, 0, 0, 0);
+        dividerBrush.Color = dark ? Color.FromArgb(20, 255, 255, 255) : Color.FromArgb(16, 0, 0, 0);
+        secondaryIconBrush.Color = dark ? Color.FromArgb(175, 235, 235, 245) : Color.FromArgb(186, 60, 60, 67);
         lightPalette.Update(false, custom, uiSettings);
         darkPalette.Update(true, custom, uiSettings);
         var theme = dark ? ElementTheme.Dark : ElementTheme.Light;

@@ -106,8 +106,8 @@ public sealed partial class MainWindow
             Content = label,
             Tag = tag,
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            CornerRadius = new CornerRadius(7),
-            Padding = new Thickness(4, 5, 4, 5),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(8, 6, 8, 6),
             MinWidth = 0
         };
         Grid.SetRow(button, row);
@@ -571,8 +571,9 @@ public sealed partial class MainWindow
         double h = ToneGraph.Height;
         ToneGraph.Children.Clear();
         bool dark = ToneGraph.ActualTheme == ElementTheme.Dark;
-        var neutral = Ink(dark ? Color.FromArgb(175, 161, 190, 211) : Color.FromArgb(160, 67, 112, 151));
-        var guide = Ink(dark ? Color.FromArgb(100, 173, 185, 195) : Color.FromArgb(105, 111, 125, 141));
+        Color accent = dark ? Color.FromArgb(255, 10, 132, 255) : Color.FromArgb(255, 0, 113, 236);
+        var centerGuide = Ink(dark ? Color.FromArgb(72, 235, 235, 245) : Color.FromArgb(72, 60, 60, 67));
+        var colGuide = Ink(dark ? Color.FromArgb(42, 235, 235, 245) : Color.FromArgb(42, 60, 60, 67));
 
         void Line(double x1, double y1, double x2, double y2, Brush brush, double dash) =>
             ToneGraph.Children.Add(new Line
@@ -582,24 +583,40 @@ public sealed partial class MainWindow
                 Y1 = y1,
                 Y2 = y2,
                 Stroke = brush,
-                StrokeThickness = 1.2,
+                StrokeThickness = 1,
                 StrokeDashArray = new DoubleCollection { dash, 4 }
             });
 
-        Line(0, h / 2, w, h / 2, neutral, 2);
+        Line(0, h / 2, w, h / 2, centerGuide, 3);
         var points = new Point[3];
-        Color[] colors = dark
-            ? [Color.FromArgb(255, 255, 183, 76), Color.FromArgb(255, 86, 212, 220), Color.FromArgb(255, 245, 208, 85)]
-            : [Color.FromArgb(255, 198, 121, 21), Color.FromArgb(255, 15, 145, 155), Color.FromArgb(255, 183, 139, 24)];
-        var ring = Ink(dark ? Color.FromArgb(255, 40, 41, 43) : Colors.White);
-        var gradient = new LinearGradientBrush { StartPoint = new(0, 0), EndPoint = new(1, 0) };
+        var ring = Ink(dark ? Color.FromArgb(255, 44, 44, 46) : Colors.White);
         for (int i = 0; i < 3; i++)
         {
             double x = w * (1 + 2 * i) / 6;
-            Line(x, 5, x, h - 5, guide, 4);
-            points[i] = new(x, h / 2 - indexes[i].Average(j => bands[j]) * (h / 2 - 13) / 12);
-            gradient.GradientStops.Add(new GradientStop { Color = colors[i], Offset = (1 + 2 * i) / 6.0 });
+            Line(x, 6, x, h - 6, colGuide, 3);
+            points[i] = new(x, h / 2 - indexes[i].Average(j => bands[j]) * (h / 2 - 14) / 12);
         }
+
+        // Translucent fill silhouette under the acoustic response curve.
+        var fillFigure = new PathFigure { StartPoint = new(0, h), IsClosed = true };
+        fillFigure.Segments.Add(new LineSegment { Point = new(0, points[0].Y) });
+        fillFigure.Segments.Add(new LineSegment { Point = points[0] });
+        for (int i = 1; i < 3; i++)
+        {
+            var a = points[i - 1];
+            var b = points[i];
+            double mid = (a.X + b.X) / 2;
+            fillFigure.Segments.Add(new BezierSegment { Point1 = new(mid, a.Y), Point2 = new(mid, b.Y), Point3 = b });
+        }
+        fillFigure.Segments.Add(new LineSegment { Point = new(w, points[2].Y) });
+        fillFigure.Segments.Add(new LineSegment { Point = new(w, h) });
+        var fillGeometry = new PathGeometry();
+        fillGeometry.Figures.Add(fillFigure);
+        ToneGraph.Children.Add(new Microsoft.UI.Xaml.Shapes.Path
+        {
+            Data = fillGeometry,
+            Fill = Ink(Color.FromArgb(dark ? (byte)28 : (byte)24, accent.R, accent.G, accent.B))
+        });
 
         var figure = new PathFigure { StartPoint = new(0, points[0].Y) };
         figure.Segments.Add(new LineSegment { Point = points[0] });
@@ -613,12 +630,12 @@ public sealed partial class MainWindow
         figure.Segments.Add(new LineSegment { Point = new(w, points[2].Y) });
         var geometry = new PathGeometry();
         geometry.Figures.Add(figure);
-        ToneGraph.Children.Add(new Microsoft.UI.Xaml.Shapes.Path { Data = geometry, Stroke = gradient, StrokeThickness = 4 });
+        ToneGraph.Children.Add(new Microsoft.UI.Xaml.Shapes.Path { Data = geometry, Stroke = Ink(accent), StrokeThickness = 3 });
         for (int i = 0; i < 3; i++)
         {
-            var knob = new Ellipse { Width = 18, Height = 18, Fill = Ink(colors[i]), Stroke = ring, StrokeThickness = 2 };
-            Canvas.SetLeft(knob, points[i].X - 9);
-            Canvas.SetTop(knob, points[i].Y - 9);
+            var knob = new Ellipse { Width = 16, Height = 16, Fill = Ink(accent), Stroke = ring, StrokeThickness = 2 };
+            Canvas.SetLeft(knob, points[i].X - 8);
+            Canvas.SetTop(knob, points[i].Y - 8);
             ToneGraph.Children.Add(knob);
         }
     }

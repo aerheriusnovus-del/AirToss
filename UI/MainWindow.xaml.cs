@@ -396,7 +396,14 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             }
 
             Status.Text = state.Status;
-            Light.Fill = new SolidColorBrush(state.Active ? Color.FromArgb(255, 47, 174, 148) : Colors.Gray);
+            bool darkTheme = Root.RequestedTheme == ElementTheme.Dark;
+            bool transitional = state.Status.Contains("正在连接") || state.Status.Contains("正在配对");
+            Color statusColor = !state.Active
+                ? Color.FromArgb(140, 142, 142, 147)
+                : transitional
+                    ? (darkTheme ? Color.FromArgb(255, 255, 159, 10) : Color.FromArgb(255, 201, 112, 0))
+                    : (darkTheme ? Color.FromArgb(255, 48, 209, 88) : Color.FromArgb(255, 36, 138, 61));
+            Light.Fill = new SolidColorBrush(statusColor);
             ConnectButton.Content = state.Active ? "断开" : Selected != null ? "连接" : "选择设备";
             if (Application.Current.Resources.TryGetValue("AccentButtonStyle", out var accentRes) && accentRes is Style accentStyle)
             {
@@ -838,7 +845,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             ShowRecent(panel);
         }
 
-        double nav = compact ? 64 : maximized ? Math.Clamp(width * 0.19, 210, 268) : Math.Clamp(width * 0.18, 178, 224);
+        double nav = compact ? 64 : maximized ? Math.Clamp(width * 0.19, 220, 268) : Math.Clamp(width * 0.18, 192, 224);
         if (Math.Abs(NavWidth.Width.Value - nav) >= 0.5)
         {
             NavWidth.Width = new GridLength(nav);
@@ -848,14 +855,14 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             return;
         }
         compactLayout = compact;
-        foreach (var label in new[] { BrandName, BrandTag, Status, NavPlay, NavDevices, NavLogs, NavRouting, NavAppearance, NavSettings })
+        foreach (var label in new[] { BrandName, Status, NavPlay, NavDevices, NavLogs, NavRouting, NavAppearance, NavSettings })
         {
             label.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         }
         if (StatusCard.Child is StackPanel statusStack)
         {
             statusStack.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
-            statusStack.Spacing = compact ? 0 : 9;
+            statusStack.Spacing = compact ? 0 : 8;
         }
         FitContent(DetailScroll.ActualWidth);
     }
@@ -869,8 +876,8 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             return;
         }
         bool narrow = compactLayout == true;
-        double side = Math.Max(narrow ? 14 : 28, (width - 1120) / 2);
-        Layout.Margin = new Thickness(side, narrow ? 10 : 14, side, narrow ? 18 : 24);
+        double side = Math.Max(narrow ? 16 : 24, (width - 1120) / 2);
+        Layout.Margin = new Thickness(side, 12, side, 24);
     }
 
     void ChartSizeChanged(object sender, SizeChangedEventArgs args) => DrawChart();
@@ -890,15 +897,21 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             return;
         }
 
+        bool dark = Root.RequestedTheme == ElementTheme.Dark;
+        Color localColor = dark ? Color.FromArgb(255, 48, 209, 88) : Color.FromArgb(255, 36, 138, 61);
+        Color netColor = dark ? Color.FromArgb(255, 10, 132, 255) : Color.FromArgb(255, 0, 113, 236);
+        Color markColor = dark ? Color.FromArgb(200, 255, 159, 10) : Color.FromArgb(200, 201, 112, 0);
+
         double max = Math.Max(10, samples.Select(s => Math.Max(s.LocalMs ?? 0, s.NetworkMs ?? 0)).Max());
         double width = Math.Max(20, Chart.ActualWidth - 4);
-        double height = 100;
+        double height = 104;
         var start = samples[0].Time;
         double range = Math.Max(1, (samples[^1].Time - start).TotalSeconds);
         double X(DateTime t) => 2 + width * (t - start).TotalSeconds / range;
 
-        var guideBrush = new SolidColorBrush(Color.FromArgb(42, 128, 128, 128));
-        foreach (double y in new[] { height * 0.5, height })
+        var guideBrush = new SolidColorBrush(Color.FromArgb(dark ? (byte)26 : (byte)22, dark ? (byte)255 : (byte)0, dark ? (byte)255 : (byte)0, dark ? (byte)255 : (byte)0));
+        var axisInk = new SolidColorBrush(dark ? Color.FromArgb(140, 180, 180, 188) : Color.FromArgb(140, 80, 80, 90));
+        foreach (double y in new[] { 4.0, 4.0 + (height - 4.0) * 0.5, height })
         {
             Chart.Children.Add(new Line
             {
@@ -912,16 +925,33 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             });
         }
 
+        void AxisLabel(string text, double y)
+        {
+            var lbl = new TextBlock
+            {
+                Text = text,
+                FontSize = 11,
+                FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                Foreground = axisInk
+            };
+            Canvas.SetLeft(lbl, Math.Max(4, width - 52));
+            Canvas.SetTop(lbl, y);
+            Chart.Children.Add(lbl);
+        }
+        AxisLabel($"{max:F0} ms", 4);
+        AxisLabel($"{max / 2:F0} ms", 4.0 + (height - 4.0) * 0.5);
+
         foreach (var marker in panel.Events.Where(e => e.Kind == "标记" && e.Time >= start && e.Time <= samples[^1].Time))
         {
             Chart.Children.Add(new Line
             {
                 X1 = X(marker.Time),
                 X2 = X(marker.Time),
-                Y1 = 0,
+                Y1 = 4,
                 Y2 = height,
-                Stroke = new SolidColorBrush(Colors.Orange),
-                StrokeThickness = 1
+                Stroke = new SolidColorBrush(markColor),
+                StrokeThickness = 1.5,
+                StrokeDashArray = new DoubleCollection { 3, 3 }
             });
         }
 
@@ -946,14 +976,14 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             }
         }
 
-        Series(s => s.LocalMs, Colors.MediumSeaGreen);
-        Series(s => s.NetworkMs, Colors.CornflowerBlue);
+        Series(s => s.LocalMs, localColor);
+        Series(s => s.NetworkMs, netColor);
         var latest = samples[^1];
         string F(double? v) => v is { } ms ? $"{ms:F1} ms" : "—";
         StatLocalValue.Text = F(latest.LocalMs);
         StatNetworkValue.Text = F(latest.NetworkMs);
         StatDropValue.Text = $"{latest.Underruns ?? 0} / {latest.Expired ?? 0}";
-        Legend.Text = $"绿色  采集到发送 {F(latest.LocalMs)}     蓝色  网络反馈 {F(latest.NetworkMs)}     橙线  卡顿标记 · 纵轴 0–{max:F0} ms（{start:HH:mm:ss}–{latest.Time:HH:mm:ss}）";
+        Legend.Text = $"绿线  采集到发送 {F(latest.LocalMs)}     蓝线  网络反馈 {F(latest.NetworkMs)}     橙虚线  卡顿标记 · 纵轴 0–{max:F0} ms（{start:HH:mm:ss}–{latest.Time:HH:mm:ss}）";
     }
 
     async void ExportClick(object sender, RoutedEventArgs e)
