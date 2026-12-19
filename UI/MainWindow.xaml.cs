@@ -448,6 +448,9 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             Mute.IsEnabled = state.CanMute;
             Mark.IsEnabled = LogMark.IsEnabled = state.Active;
             SyncLatency();
+            string rateLabel = state.Rate == "48000" ? "48 kHz" : "44.1 kHz";
+            string calLabel = state.CalibratedOffsetMs is int calOffset ? $"音画已校准 {calOffset} ms" : "音画校准跟随目标延迟";
+            AudioMetaNote.Text = $"{rateLabel} · {calLabel}";
 
             var optionState = $"{state.Hotkey}/{state.WindowHotkey}/{state.HotkeyReady}/{state.WindowHotkeyReady}/{state.Reconnect}/{state.Standby}/{state.Rate}/{state.HotkeyToast}/{state.AvoidBusy}/{state.AutoGameLatency}/{state.StartAtLogin}/{state.AutoConnect}/{state.IdleDisconnect}/{state.IdleDisconnectMinutes}/{state.IdleScheduleOnly}/{state.IdleStart}/{state.IdleEnd}/{state.CalibratedOffsetMs}";
             if (optionState != optionsKey)
@@ -872,7 +875,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
     {
         var previous = currentPage;
         currentPage = page;
-        var pages = new[] { PlaybackPage, RoutingPage, LogPage, SettingsPage };
+        var pages = new FrameworkElement[] { PlaybackPage, RoutingPage, LogPage, SettingsPage };
         int index = (int)page;
 
         PageEntrance.Stop();
@@ -897,10 +900,14 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         else
         {
             SettingsBar.Visibility = Visibility.Collapsed;
-            if (page == AppPage.Playback && panel != null)
+            if (page == AppPage.Playback)
             {
-                ShowRecent(panel);
-                await Refresh();
+                FitPlaybackHeight(DetailScroll.ActualHeight);
+                if (panel != null)
+                {
+                    ShowRecent(panel);
+                    await Refresh();
+                }
             }
             else if (page == AppPage.Mixer)
             {
@@ -951,7 +958,11 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         FitContent(DetailScroll.ActualWidth);
     }
 
-    void ViewportChanged(object sender, SizeChangedEventArgs e) => FitContent(e.NewSize.Width);
+    void ViewportChanged(object sender, SizeChangedEventArgs e)
+    {
+        FitContent(e.NewSize.Width);
+        if (currentPage == AppPage.Playback) FitPlaybackHeight(e.NewSize.Height);
+    }
 
     void FitContent(double width)
     {

@@ -117,19 +117,21 @@ try {
             $speakers=(Element 'Speakers').Current.BoundingRectangle
             $connect=(Element 'ConnectButton').Current.BoundingRectangle
             $volume=(Element 'Volume').Current.BoundingRectangle
+            $slider=(Element 'LatencySlider').Current.BoundingRectangle
+            $field=(Element 'LatencyNumber').Current.BoundingRectangle
             $recent=(Element 'Recent').Current.BoundingRectangle
-            Assert (!$edit.IsEmpty -and !$speakers.IsEmpty -and !$connect.IsEmpty -and !$volume.IsEmpty -and !$recent.IsEmpty) 'Speaker details or console controls are clipped'
-            foreach($rect in @($name,$edit,$speakers,$connect,$volume,$recent)){
+            Assert (!$edit.IsEmpty -and !$speakers.IsEmpty -and !$connect.IsEmpty -and !$volume.IsEmpty -and !$slider.IsEmpty -and !$field.IsEmpty -and !$recent.IsEmpty) 'Speaker details or console controls are clipped'
+            foreach($rect in @($name,$edit,$speakers,$connect,$volume,$slider,$field,$recent)){
                 Assert ($rect.Left -ge $viewport.Left-1 -and $rect.Right -le $viewport.Right+1) 'Playback detail outside the horizontal viewport'
             }
+            Assert ($edit.Bottom -le $volume.Top+1 -and $connect.Bottom -le $volume.Top+1) 'Hero stage overlaps control deck'
             if($sideBySide){
-                $slider=(Element 'LatencySlider').Current.BoundingRectangle
-                $field=(Element 'LatencyNumber').Current.BoundingRectangle
-                Assert ($edit.Right -le $volume.Left+1 -and $connect.Right -le $volume.Left+1) 'Hero stage not left of control console'
-                Assert (!$slider.IsEmpty -and !$field.IsEmpty -and $volume.Bottom -le $field.Top+1 -and $field.Bottom -le $slider.Bottom) 'Latency section missing or overlaps volume'
-                Assert ($slider.Bottom -le $recent.Top+1) 'Recent activity overlaps latency controls'
+                Assert ($volume.Right -le $slider.Left+1) 'Volume section is not left of latency section'
+                Assert ($volume.Bottom -le $recent.Top+1 -and $slider.Bottom -le $recent.Top+1) 'Controls overlap docked activity bar'
+                Assert ($recent.Bottom -ge ($viewport.Top + $viewport.Height * 0.68)) 'Playback layout left excessive empty bottom space'
             }else{
-                Assert ($edit.Bottom -le $volume.Top+1 -and $connect.Bottom -le $volume.Top+1) 'Narrow layout did not stack hero stage over control console'
+                Assert ($volume.Bottom -le $field.Top+1 -and $field.Bottom -le $slider.Bottom) 'Volume section did not stack above latency in narrow layout'
+                Assert ($slider.Bottom -le $recent.Top+1) 'Latency section overlaps docked activity bar in narrow layout'
             }
         }
         $windowPattern=$root.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern)
