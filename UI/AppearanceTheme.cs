@@ -68,9 +68,9 @@ internal sealed class AccentPalette
         Register(accentText, "AccentTextFillColorPrimaryBrush AccentTextFillColorSecondaryBrush AccentTextFillColorTertiaryBrush HyperlinkButtonForeground HyperlinkButtonForegroundPointerOver HyperlinkButtonForegroundPressed HyperlinkForeground HyperlinkForegroundPointerOver HyperlinkForegroundPressed");
 
         RegisterStates(fill, hover, pressed,
-            "SliderThumbBackground SliderTrackValueFill AccentButtonBackground ToggleButtonBackgroundChecked ToggleSwitchFillOn ToggleSwitchStrokeOn RadioButtonOuterEllipseCheckedStroke RadioButtonOuterEllipseCheckedFill CheckBoxCheckBackgroundStrokeChecked CheckBoxCheckBackgroundStrokeIndeterminate CheckBoxCheckBackgroundFillChecked CheckBoxCheckBackgroundFillIndeterminate");
+            "SliderThumbBackground SliderTrackValueFill AccentButtonBackground ToggleSwitchFillOn ToggleSwitchStrokeOn RadioButtonOuterEllipseCheckedStroke RadioButtonOuterEllipseCheckedFill CheckBoxCheckBackgroundStrokeChecked CheckBoxCheckBackgroundStrokeIndeterminate CheckBoxCheckBackgroundFillChecked CheckBoxCheckBackgroundFillIndeterminate");
         RegisterStates(onFill, onFill, onPressed,
-            "AccentButtonForeground ToggleButtonForegroundChecked RadioButtonCheckGlyphFill ToggleSwitchKnobFillOn CheckBoxCheckGlyphForegroundChecked CheckBoxCheckGlyphForegroundIndeterminate");
+            "AccentButtonForeground RadioButtonCheckGlyphFill ToggleSwitchKnobFillOn CheckBoxCheckGlyphForegroundChecked CheckBoxCheckGlyphForegroundIndeterminate");
     }
 
     void Register(SolidColorBrush brush, string names)

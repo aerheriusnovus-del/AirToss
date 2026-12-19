@@ -63,7 +63,8 @@ public sealed partial class MainWindow
         double photoSize = stackedPlayback == true ? 64 : large ? 148 : 124;
         PhotoArea.Width = PhotoArea.Height = photoSize;
         PlayingName.FontSize = stackedPlayback == true ? 20 : large ? 26 : 24;
-        VolumeValue.FontSize = large ? 28 : 24;
+        VolumeValue.FontSize = 13;
+        Volume.Width = stackedPlayback == true ? 148 : large ? 260 : 220;
         LatencyNumber.Width = large ? 80 : 72;
         foreach (var button in LatencyPresets.Children.OfType<ToggleButton>())
         {
@@ -89,7 +90,7 @@ public sealed partial class MainWindow
                 Content = row,
                 Tag = value,
                 MinWidth = 0,
-                CornerRadius = new CornerRadius(7),
+                CornerRadius = new CornerRadius(4),
                 BorderThickness = new Thickness(1),
                 Padding = new Thickness(4, 6, 4, 6),
                 HorizontalAlignment = HorizontalAlignment.Stretch
@@ -206,8 +207,9 @@ public sealed partial class MainWindow
         ConnectButton.Height = stack ? 34 : 40;
         PlayingName.FontSize = stack ? 20 : largePlayback == true ? 26 : 24;
 
-        VolumeControls.Padding = LatencyControls.Padding = stack ? new Thickness(16, 10, 16, 10) : new Thickness(24, 18, 24, 18);
-        VolumeControls.Spacing = LatencyControls.Spacing = stack ? 8 : 10;
+        VolumeCard.Padding = LatencyCard.Padding = stack ? new Thickness(14, 10, 14, 10) : new Thickness(18, 14, 18, 14);
+        Volume.Width = stack ? 148 : largePlayback == true ? 260 : 220;
+        LatencyControls.Spacing = stack ? 8 : 10;
         VolumeSubhead.Visibility = LatencySubhead.Visibility = stack ? Visibility.Collapsed : Visibility.Visible;
 
         Grid.SetRow(RecentCard, 0);
@@ -216,7 +218,7 @@ public sealed partial class MainWindow
         Grid.SetRow(LinkStatusCard, stack ? 1 : 0);
         Grid.SetColumn(LinkStatusCard, stack ? 0 : 1);
         Grid.SetColumnSpan(LinkStatusCard, stack ? 2 : 1);
-        RecentCard.Padding = LinkStatusCard.Padding = stack ? new Thickness(16, 10, 16, 10) : new Thickness(20, 16, 20, 16);
+        RecentCard.Padding = LinkStatusCard.Padding = stack ? new Thickness(14, 10, 14, 10) : new Thickness(18, 14, 18, 14);
         RecentControls.Spacing = stack ? 6 : 10;
     }
 

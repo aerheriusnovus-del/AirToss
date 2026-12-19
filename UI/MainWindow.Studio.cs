@@ -48,6 +48,7 @@ public sealed partial class MainWindow
     string? sendingApp;
     bool waitingToClose;
     Button? recording;
+    double lastNonZeroAppVolume = 100;
 
     static SolidColorBrush Ink(Color c) => new(c);
     static string Db(double gain) => gain.ToString("+0.#;-0.#;0") + " dB";
@@ -108,7 +109,7 @@ public sealed partial class MainWindow
             Tag = tag,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             BorderThickness = new Thickness(0),
-            CornerRadius = new CornerRadius(7),
+            CornerRadius = new CornerRadius(4),
             Padding = new Thickness(8, 5, 8, 5),
             FontSize = 12.5,
             MinWidth = 0
@@ -118,6 +119,30 @@ public sealed partial class MainWindow
         button.Click += click;
         grid.Children.Add(button);
         return button;
+    }
+
+    void MixVolumeHeaderSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (MixVolumeControlRow == null || AppLevel == null || e.NewSize.Width < 1) return;
+        bool narrow = e.NewSize.Width < 520;
+        Grid.SetRow(MixVolumeControlRow, narrow ? 1 : 0);
+        Grid.SetColumn(MixVolumeControlRow, narrow ? 0 : 1);
+        Grid.SetColumnSpan(MixVolumeControlRow, narrow ? 2 : 1);
+        MixVolumeControlRow.HorizontalAlignment = narrow ? HorizontalAlignment.Stretch : HorizontalAlignment.Right;
+        AppLevel.Width = narrow ? 160 : 220;
+    }
+
+    void ToggleAppMuteClick(object sender, RoutedEventArgs e)
+    {
+        if (AppLevel.Value > 0)
+        {
+            lastNonZeroAppVolume = AppLevel.Value;
+            AppLevel.Value = 0;
+        }
+        else
+        {
+            AppLevel.Value = lastNonZeroAppVolume > 0 ? lastNonZeroAppVolume : 100;
+        }
     }
 
     void RouteOutputHeaderSizeChanged(object sender, SizeChangedEventArgs e)
@@ -468,7 +493,9 @@ public sealed partial class MainWindow
         RouteOutput.ItemsSource = choices;
         RouteOutput.SelectedItem = choices.Find(x => x.Id == rule.Output) ?? choices[0];
         AppLevel.Value = rule.Volume ?? app.Volume;
-        AppVolumeValue.Text = $"{AppLevel.Value:0}%";
+        if (AppLevel.Value > 0) lastNonZeroAppVolume = AppLevel.Value;
+        AppVolumeValue.Text = $"{AppLevel.Value:0}";
+        AppMuteIcon.Glyph = AppLevel.Value <= 0 ? "\uE74F" : "\uE767";
         EqOn.IsOn = rule.Eq.Enabled;
         EqOn.IsEnabled = studio.Auxiliary != null;
         preamp = rule.Eq.Preamp;
@@ -482,7 +509,9 @@ public sealed partial class MainWindow
 
     void AppVolumeLabel(object sender, RangeBaseValueChangedEventArgs e)
     {
-        AppVolumeValue.Text = $"{e.NewValue:0}%";
+        if (e.NewValue > 0) lastNonZeroAppVolume = e.NewValue;
+        AppVolumeValue.Text = $"{e.NewValue:0}";
+        AppMuteIcon.Glyph = e.NewValue <= 0 ? "\uE74F" : "\uE767";
         OnMixEdited();
     }
 

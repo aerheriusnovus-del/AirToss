@@ -438,7 +438,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             }
             if (!volumeSending)
             {
-                VolumeValue.Text = state.Volume is int level ? $"{level}%" : "—";
+                VolumeValue.Text = state.Volume is int level ? $"{level}" : "—";
             }
 
             MuteIcon.Glyph = state.Volume == 0 ? "\uE74F" : "\uE767";
