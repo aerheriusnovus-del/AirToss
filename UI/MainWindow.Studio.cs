@@ -74,7 +74,7 @@ public sealed partial class MainWindow
             var slider = new Slider
             {
                 Orientation = Orientation.Vertical,
-                Height = 135,
+                Height = 148,
                 Minimum = -12,
                 Maximum = 12,
                 StepFrequency = .5,
@@ -83,6 +83,7 @@ public sealed partial class MainWindow
             AutomationProperties.SetName(slider, i == 0 ? "前置增益" : labels[i] + " Hz");
             var name = new TextBlock { Text = labels[i], HorizontalAlignment = HorizontalAlignment.Center };
             detailValues[i] = new TextBlock { FontSize = 11, HorizontalAlignment = HorizontalAlignment.Center };
+            Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(detailValues[i], FontNumeralAlignment.Tabular);
             stack.Children.Add(detailValues[i]);
             stack.Children.Add(slider);
             stack.Children.Add(name);
@@ -106,8 +107,10 @@ public sealed partial class MainWindow
             Content = label,
             Tag = tag,
             HorizontalAlignment = HorizontalAlignment.Stretch,
-            CornerRadius = new CornerRadius(8),
-            Padding = new Thickness(8, 6, 8, 6),
+            BorderThickness = new Thickness(0),
+            CornerRadius = new CornerRadius(7),
+            Padding = new Thickness(8, 5, 8, 5),
+            FontSize = 12.5,
             MinWidth = 0
         };
         Grid.SetRow(button, row);
@@ -117,16 +120,38 @@ public sealed partial class MainWindow
         return button;
     }
 
-    void MixTopSizeChanged(object sender, SizeChangedEventArgs e)
+    void RouteOutputHeaderSizeChanged(object sender, SizeChangedEventArgs e)
     {
-        if (MixOutputCard == null || MixLevelCard == null || e.NewSize.Width < 1) return;
-        bool stack = e.NewSize.Width < 580;
-        Grid.SetRow(MixOutputCard, 0);
-        Grid.SetColumn(MixOutputCard, 0);
-        Grid.SetColumnSpan(MixOutputCard, stack ? 2 : 1);
-        Grid.SetRow(MixLevelCard, stack ? 1 : 0);
-        Grid.SetColumn(MixLevelCard, stack ? 0 : 1);
-        Grid.SetColumnSpan(MixLevelCard, stack ? 2 : 1);
+        if (RouteOutput == null || e.NewSize.Width < 1) return;
+        bool narrow = e.NewSize.Width < 560;
+        Grid.SetRow(RouteOutput, narrow ? 1 : 0);
+        Grid.SetColumn(RouteOutput, narrow ? 0 : 1);
+        Grid.SetColumnSpan(RouteOutput, narrow ? 2 : 1);
+        RouteOutput.MinWidth = narrow ? 0 : 200;
+        RouteOutput.MaxWidth = narrow ? double.PositiveInfinity : 320;
+        RouteOutput.HorizontalAlignment = narrow ? HorizontalAlignment.Stretch : HorizontalAlignment.Right;
+    }
+
+    void TonePresetsSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (TonePresets == null || e.NewSize.Width < 1) return;
+        int cols = e.NewSize.Width >= 600 ? 6 : 3;
+        if (TonePresets.ColumnDefinitions.Count != cols)
+        {
+            TonePresets.ColumnDefinitions.Clear();
+            for (int c = 0; c < cols; c++)
+            {
+                TonePresets.ColumnDefinitions.Add(new ColumnDefinition());
+            }
+        }
+        for (int i = 0; i < TonePresets.Children.Count; i++)
+        {
+            if (TonePresets.Children[i] is FrameworkElement el)
+            {
+                Grid.SetRow(el, i / cols);
+                Grid.SetColumn(el, i % cols);
+            }
+        }
     }
 
     void BuildMixControls()
@@ -423,6 +448,7 @@ public sealed partial class MainWindow
     {
         if (studio == null) return;
         var app = AppList.SelectedItem as MixerApp;
+        MixerEmptyCard.Visibility = app == null ? Visibility.Visible : Visibility.Collapsed;
         RuleEditor.Visibility = app == null ? Visibility.Collapsed : Visibility.Visible;
         if (app == null)
         {
@@ -442,7 +468,7 @@ public sealed partial class MainWindow
         RouteOutput.ItemsSource = choices;
         RouteOutput.SelectedItem = choices.Find(x => x.Id == rule.Output) ?? choices[0];
         AppLevel.Value = rule.Volume ?? app.Volume;
-        AppLevel.Header = $"{AppLevel.Value:0}%";
+        AppVolumeValue.Text = $"{AppLevel.Value:0}%";
         EqOn.IsOn = rule.Eq.Enabled;
         EqOn.IsEnabled = studio.Auxiliary != null;
         preamp = rule.Eq.Preamp;
@@ -456,7 +482,7 @@ public sealed partial class MainWindow
 
     void AppVolumeLabel(object sender, RangeBaseValueChangedEventArgs e)
     {
-        ((Slider)sender).Header = $"{e.NewValue:0}%";
+        AppVolumeValue.Text = $"{e.NewValue:0}%";
         OnMixEdited();
     }
 
@@ -543,10 +569,12 @@ public sealed partial class MainWindow
         ToneEdited();
     }
 
-    void EqModeChanged(object sender, SelectionChangedEventArgs e)
+    void EqModeButtonClick(object sender, RoutedEventArgs e)
     {
         if (SimpleEditor == null) return;
-        bool advanced = EqMode.SelectedIndex == 1;
+        bool advanced = (sender as FrameworkElement)?.Tag as string == "detail";
+        EqModeSimple.IsChecked = !advanced;
+        EqModeDetail.IsChecked = advanced;
         SimpleEditor.Visibility = advanced ? Visibility.Collapsed : Visibility.Visible;
         DetailEditor.Visibility = advanced ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -587,15 +615,38 @@ public sealed partial class MainWindow
                 StrokeDashArray = new DoubleCollection { dash, 4 }
             });
 
+        double bandHalf = h / 2 - 14;
+        Line(0, h / 2 - bandHalf / 2, w, h / 2 - bandHalf / 2, colGuide, 3);
         Line(0, h / 2, w, h / 2, centerGuide, 3);
+        Line(0, h / 2 + bandHalf / 2, w, h / 2 + bandHalf / 2, colGuide, 3);
         var points = new Point[3];
         var ring = Ink(dark ? Color.FromArgb(255, 44, 44, 46) : Colors.White);
         for (int i = 0; i < 3; i++)
         {
             double x = w * (1 + 2 * i) / 6;
             Line(x, 6, x, h - 6, colGuide, 3);
-            points[i] = new(x, h / 2 - indexes[i].Average(j => bands[j]) * (h / 2 - 14) / 12);
+            points[i] = new(x, h / 2 - indexes[i].Average(j => bands[j]) * bandHalf / 12);
         }
+
+        var axisBrush = Ink(dark ? Color.FromArgb(140, 235, 235, 245) : Color.FromArgb(140, 60, 60, 67));
+        void DbLabel(string text, double top)
+        {
+            var lbl = new TextBlock
+            {
+                Text = text,
+                FontSize = 10,
+                FontFamily = new FontFamily("Cascadia Mono, Consolas"),
+                Foreground = axisBrush,
+                IsHitTestVisible = false
+            };
+            lbl.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Canvas.SetLeft(lbl, Math.Max(4, w - lbl.DesiredSize.Width - 4));
+            Canvas.SetTop(lbl, top);
+            ToneGraph.Children.Add(lbl);
+        }
+        DbLabel("+12 dB", 2);
+        DbLabel("0 dB", h / 2 - 14);
+        DbLabel("-12 dB", h - 16);
 
         // Translucent fill silhouette under the acoustic response curve.
         var fillFigure = new PathFigure { StartPoint = new(0, h), IsClosed = true };

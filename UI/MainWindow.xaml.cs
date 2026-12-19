@@ -498,6 +498,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             if (currentPage == AppPage.Logs && historyRevision != state.Revision)
             {
                 historyRevision = state.Revision;
+                EventCountLabel.Text = state.Events.Length > 0 ? $"共 {state.Events.Length} 条" : "暂无记录";
                 if (state.Events.FirstOrDefault()?.Time is { } newest && newest != lastTimelineEvent)
                 {
                     Timeline.ItemsSource = state.Events
@@ -900,6 +901,8 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             pages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
         }
         PlaybackToolbar.Visibility = page == AppPage.Playback ? Visibility.Visible : Visibility.Collapsed;
+        MixerToolbar.Visibility = page == AppPage.Mixer ? Visibility.Visible : Visibility.Collapsed;
+        LogsToolbar.Visibility = page == AppPage.Logs ? Visibility.Visible : Visibility.Collapsed;
         RoutingBar.Visibility = page == AppPage.Mixer ? Visibility.Visible : Visibility.Collapsed;
         PageTitle.Text = PageNames[index];
         CrumbParent.Visibility = CrumbChevron.Visibility = page == AppPage.Playback ? Visibility.Collapsed : Visibility.Visible;
@@ -983,6 +986,55 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         Layout.Margin = new Thickness(side, 12, side, 24);
     }
 
+    void HeaderGridSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (MixerToolbar == null || e.NewSize.Width < 1)
+        {
+            return;
+        }
+        bool narrow = e.NewSize.Width < 700;
+        Grid.SetRow(MixerToolbar, narrow ? 1 : 0);
+        Grid.SetColumn(MixerToolbar, narrow ? 0 : 1);
+        Grid.SetColumnSpan(MixerToolbar, narrow ? 2 : 1);
+        MixerToolbar.HorizontalAlignment = narrow ? HorizontalAlignment.Left : HorizontalAlignment.Right;
+    }
+
+    void LogKpiSizeChanged(object sender, SizeChangedEventArgs e)
+    {
+        if (KpiCard1 == null || KpiCard2 == null || KpiCard3 == null || e.NewSize.Width < 1)
+        {
+            return;
+        }
+        bool compact = e.NewSize.Width < 560;
+        var pad = compact ? new Thickness(14, 12, 14, 12) : new Thickness(20, 16, 20, 16);
+        double valueSize = compact ? 20 : 26;
+        foreach (var card in new[] { KpiCard1, KpiCard2, KpiCard3 })
+        {
+            card.Padding = pad;
+        }
+        foreach (var val in new[] { StatLocalValue, StatNetworkValue, StatDropValue })
+        {
+            val.FontSize = valueSize;
+        }
+    }
+
+    bool chartDrawQueued;
+    void ChartThemeChanged(FrameworkElement sender, object args)
+    {
+        if (chartDrawQueued)
+        {
+            return;
+        }
+        chartDrawQueued = DispatcherQueue.TryEnqueue(() =>
+        {
+            chartDrawQueued = false;
+            if (!closed && Chart.IsLoaded && currentPage == AppPage.Logs)
+            {
+                DrawChart();
+            }
+        });
+    }
+
     void ChartSizeChanged(object sender, SizeChangedEventArgs args) => DrawChart();
 
     void DrawChart()
@@ -992,29 +1044,13 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             return;
         }
         Chart.Children.Clear();
-        var samples = panel.Samples.Where(x => x.Time >= DateTime.Now.AddMinutes(-5)).ToArray();
-        if (samples.Length == 0)
-        {
-            StatLocalValue.Text = StatNetworkValue.Text = StatDropValue.Text = "—";
-            Legend.Text = "播放后显示采集与网络反馈趋势。";
-            return;
-        }
-
-        bool dark = Root.RequestedTheme == ElementTheme.Dark;
-        Color localColor = dark ? Color.FromArgb(255, 48, 209, 88) : Color.FromArgb(255, 36, 138, 61);
-        Color netColor = dark ? Color.FromArgb(255, 10, 132, 255) : Color.FromArgb(255, 0, 113, 236);
-        Color markColor = dark ? Color.FromArgb(200, 255, 159, 10) : Color.FromArgb(200, 201, 112, 0);
-
-        double max = Math.Max(10, samples.Select(s => Math.Max(s.LocalMs ?? 0, s.NetworkMs ?? 0)).Max());
+        bool dark = Chart.ActualTheme == ElementTheme.Dark;
         double width = Math.Max(20, Chart.ActualWidth - 4);
-        double height = 104;
-        var start = samples[0].Time;
-        double range = Math.Max(1, (samples[^1].Time - start).TotalSeconds);
-        double X(DateTime t) => 2 + width * (t - start).TotalSeconds / range;
-
+        double height = Math.Max(60, Chart.Height - 8);
         var guideBrush = new SolidColorBrush(Color.FromArgb(dark ? (byte)26 : (byte)22, dark ? (byte)255 : (byte)0, dark ? (byte)255 : (byte)0, dark ? (byte)255 : (byte)0));
         var axisInk = new SolidColorBrush(dark ? Color.FromArgb(140, 180, 180, 188) : Color.FromArgb(140, 80, 80, 90));
-        foreach (double y in new[] { 4.0, 4.0 + (height - 4.0) * 0.5, height })
+        double midY = 4.0 + (height - 4.0) * 0.5;
+        foreach (double y in new[] { 4.0, midY, height })
         {
             Chart.Children.Add(new Line
             {
@@ -1028,6 +1064,33 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             });
         }
 
+        var samples = panel.Samples.Where(x => x.Time >= DateTime.Now.AddMinutes(-5)).ToArray();
+        if (samples.Length == 0)
+        {
+            StatLocalValue.Text = StatNetworkValue.Text = StatDropValue.Text = "—";
+            Legend.Text = "播放后显示最近五分钟采集与网络反馈趋势。";
+            var emptyText = new TextBlock
+            {
+                Text = "等待播放后绘制实时传输趋势",
+                FontSize = 12,
+                Foreground = axisInk
+            };
+            emptyText.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Canvas.SetLeft(emptyText, Math.Max(4, (Chart.ActualWidth - emptyText.DesiredSize.Width) / 2));
+            Canvas.SetTop(emptyText, Math.Max(4, (Chart.Height - emptyText.DesiredSize.Height) / 2));
+            Chart.Children.Add(emptyText);
+            return;
+        }
+
+        Color localColor = dark ? Color.FromArgb(255, 48, 209, 88) : Color.FromArgb(255, 36, 138, 61);
+        Color netColor = dark ? Color.FromArgb(255, 10, 132, 255) : Color.FromArgb(255, 0, 113, 236);
+        Color markColor = dark ? Color.FromArgb(200, 255, 159, 10) : Color.FromArgb(200, 201, 112, 0);
+
+        double max = Math.Max(10, samples.Select(s => Math.Max(s.LocalMs ?? 0, s.NetworkMs ?? 0)).Max());
+        var start = samples[0].Time;
+        double range = Math.Max(1, (samples[^1].Time - start).TotalSeconds);
+        double X(DateTime t) => 2 + width * (t - start).TotalSeconds / range;
+
         void AxisLabel(string text, double y)
         {
             var lbl = new TextBlock
@@ -1037,12 +1100,14 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
                 FontFamily = new FontFamily("Cascadia Mono, Consolas"),
                 Foreground = axisInk
             };
-            Canvas.SetLeft(lbl, Math.Max(4, width - 52));
+            lbl.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            Canvas.SetLeft(lbl, Math.Max(4, width - lbl.DesiredSize.Width - 2));
             Canvas.SetTop(lbl, y);
             Chart.Children.Add(lbl);
         }
-        AxisLabel($"{max:F0} ms", 4);
-        AxisLabel($"{max / 2:F0} ms", 4.0 + (height - 4.0) * 0.5);
+        AxisLabel($"{max:F0} ms", 2);
+        AxisLabel($"{max / 2:F0} ms", midY - 8);
+        AxisLabel("0 ms", height - 15);
 
         foreach (var marker in panel.Events.Where(e => e.Kind == "标记" && e.Time >= start && e.Time <= samples[^1].Time))
         {
@@ -1060,22 +1125,46 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
 
         void Series(Func<Sample, double?> value, Color color)
         {
-            Polyline? line = null;
+            var strokeBrush = new SolidColorBrush(color);
+            var fillBrush = new SolidColorBrush(Color.FromArgb(dark ? (byte)24 : (byte)20, color.R, color.G, color.B));
+            var segments = new List<List<Point>>();
+            List<Point>? current = null;
             DateTime? previous = null;
             foreach (var s in samples)
             {
                 if (value(s) is not { } ms)
                 {
-                    line = null;
+                    current = null;
                     continue;
                 }
-                if (line == null || (s.Time - previous)?.TotalSeconds > 4)
+                if (current == null || (s.Time - previous)?.TotalSeconds > 4)
                 {
-                    line = new Polyline { Stroke = new SolidColorBrush(color), StrokeThickness = 2 };
-                    Chart.Children.Add(line);
+                    current = [];
+                    segments.Add(current);
                 }
-                line.Points.Add(new Point(X(s.Time), height - Math.Clamp(ms / max, 0, 1) * (height - 4)));
+                current.Add(new Point(X(s.Time), height - Math.Clamp(ms / max, 0, 1) * (height - 4)));
                 previous = s.Time;
+            }
+            foreach (var pts in segments)
+            {
+                if (pts.Count == 1)
+                {
+                    var dot = new Ellipse { Width = 5, Height = 5, Fill = strokeBrush };
+                    Canvas.SetLeft(dot, pts[0].X - 2.5);
+                    Canvas.SetTop(dot, pts[0].Y - 2.5);
+                    Chart.Children.Add(dot);
+                    continue;
+                }
+                var fillFigure = new PathFigure { StartPoint = new Point(pts[0].X, height), IsClosed = true };
+                foreach (var pt in pts) fillFigure.Segments.Add(new LineSegment { Point = pt });
+                fillFigure.Segments.Add(new LineSegment { Point = new Point(pts[^1].X, height) });
+                var fillGeometry = new PathGeometry();
+                fillGeometry.Figures.Add(fillFigure);
+                Chart.Children.Add(new Microsoft.UI.Xaml.Shapes.Path { Data = fillGeometry, Fill = fillBrush });
+
+                var line = new Polyline { Stroke = strokeBrush, StrokeThickness = 2 };
+                foreach (var pt in pts) line.Points.Add(pt);
+                Chart.Children.Add(line);
             }
         }
 
@@ -1086,7 +1175,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         StatLocalValue.Text = F(latest.LocalMs);
         StatNetworkValue.Text = F(latest.NetworkMs);
         StatDropValue.Text = $"{latest.Underruns ?? 0} / {latest.Expired ?? 0}";
-        Legend.Text = $"绿线  采集到发送 {F(latest.LocalMs)}     蓝线  网络反馈 {F(latest.NetworkMs)}     橙虚线  卡顿标记 · 纵轴 0–{max:F0} ms（{start:HH:mm:ss}–{latest.Time:HH:mm:ss}）";
+        Legend.Text = $"时间窗口 {start:HH:mm:ss}–{latest.Time:HH:mm:ss} · 纵轴 0–{max:F0} ms · 共 {samples.Length} 个采样点";
     }
 
     async void ExportClick(object sender, RoutedEventArgs e)

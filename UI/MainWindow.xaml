@@ -4,62 +4,112 @@
         Title="WinPod">
   <Grid x:Name="Root" SizeChanged="WindowSizeChanged">
     <Grid.Resources>
-      <Storyboard x:Name="PageEntrance" FillBehavior="Stop">
-        <DoubleAnimation Storyboard.TargetName="Layout" Storyboard.TargetProperty="Opacity"
-                         From="0.6" To="1" Duration="0:0:0.18"/>
-        <DoubleAnimation Storyboard.TargetName="PageOffset" Storyboard.TargetProperty="Y"
-                         From="8" To="0" Duration="0:0:0.18">
-          <DoubleAnimation.EasingFunction>
-            <CubicEase EasingMode="EaseOut"/>
-          </DoubleAnimation.EasingFunction>
-        </DoubleAnimation>
-      </Storyboard>
-      <Style x:Key="Card" TargetType="Border">
-        <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
-        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
-        <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="CornerRadius" Value="16"/>
-        <Setter Property="Padding" Value="20,16"/>
-      </Style>
-      <Style x:Key="GroupCard" TargetType="Border">
-        <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
-        <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
-        <Setter Property="BorderThickness" Value="1"/>
-        <Setter Property="CornerRadius" Value="16"/>
-        <Setter Property="Padding" Value="0"/>
-      </Style>
-      <Style x:Key="SectionLabel" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="13"/>
-        <Setter Property="FontWeight" Value="SemiBold"/>
-        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
-        <Setter Property="Margin" Value="4,8,0,0"/>
-      </Style>
-      <Style x:Key="CardHeading" TargetType="TextBlock">
-        <Setter Property="FontWeight" Value="SemiBold"/>
-        <Setter Property="FontSize" Value="16"/>
-        <Setter Property="VerticalAlignment" Value="Center"/>
-      </Style>
-      <Style x:Key="Subtle" TargetType="TextBlock">
-        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
-        <Setter Property="FontSize" Value="13"/>
-        <Setter Property="TextWrapping" Value="Wrap"/>
-      </Style>
-      <Style x:Key="NavIcon" TargetType="FontIcon">
-        <Setter Property="FontSize" Value="16"/>
-        <Setter Property="Width" Value="20"/>
-        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
-        <Setter Property="IsTextScaleFactorEnabled" Value="False"/>
-        <Setter Property="VerticalAlignment" Value="Center"/>
-        <Setter Property="HorizontalAlignment" Value="Center"/>
-      </Style>
-      <Style x:Key="RowIcon" TargetType="FontIcon">
-        <Setter Property="FontSize" Value="16"/>
-        <Setter Property="Width" Value="20"/>
-        <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
-        <Setter Property="IsTextScaleFactorEnabled" Value="False"/>
-        <Setter Property="VerticalAlignment" Value="Center"/>
-        <Setter Property="HorizontalAlignment" Value="Center"/>
-      </Style>
+      <ResourceDictionary>
+        <ResourceDictionary.ThemeDictionaries>
+          <ResourceDictionary x:Key="Default">
+            <SolidColorBrush x:Key="ToggleButtonBackground" Color="Transparent"/>
+            <SolidColorBrush x:Key="ToggleButtonBackgroundPointerOver" Color="#14FFFFFF"/>
+            <SolidColorBrush x:Key="ToggleButtonBackgroundPressed" Color="#1FFFFFFF"/>
+            <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="#FF3A3A3D"/>
+            <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="#FF454549"/>
+            <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPressed" Color="#FF323235"/>
+            <SolidColorBrush x:Key="ToggleButtonForeground" Color="#9EEBEBF5"/>
+            <SolidColorBrush x:Key="ToggleButtonForegroundPointerOver" Color="#FFFFFFFF"/>
+            <SolidColorBrush x:Key="ToggleButtonForegroundPressed" Color="#FFFFFFFF"/>
+            <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#FFFFFFFF"/>
+            <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="#FFFFFFFF"/>
+            <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPressed" Color="#FFFFFFFF"/>
+            <SolidColorBrush x:Key="ToggleButtonBorderBrush" Color="Transparent"/>
+            <SolidColorBrush x:Key="ToggleButtonBorderBrushPointerOver" Color="Transparent"/>
+            <SolidColorBrush x:Key="ToggleButtonBorderBrushPressed" Color="Transparent"/>
+            <SolidColorBrush x:Key="ToggleButtonBorderBrushChecked" Color="#24FFFFFF"/>
+            <SolidColorBrush x:Key="ToggleButtonBorderBrushCheckedPointerOver" Color="#2EFFFFFF"/>
+          </ResourceDictionary>
+          <ResourceDictionary x:Key="Light">
+            <SolidColorBrush x:Key="ToggleButtonBackground" Color="Transparent"/>
+            <SolidColorBrush x:Key="ToggleButtonBackgroundPointerOver" Color="#0D000000"/>
+            <SolidColorBrush x:Key="ToggleButtonBackgroundPressed" Color="#17000000"/>
+            <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="#FFFFFFFF"/>
+            <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="#FFF9F9FB"/>
+            <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPressed" Color="#FFF2F2F7"/>
+            <SolidColorBrush x:Key="ToggleButtonForeground" Color="#BA3C3C43"/>
+            <SolidColorBrush x:Key="ToggleButtonForegroundPointerOver" Color="#FF000000"/>
+            <SolidColorBrush x:Key="ToggleButtonForegroundPressed" Color="#FF000000"/>
+            <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#FF000000"/>
+            <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="#FF000000"/>
+            <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPressed" Color="#FF000000"/>
+            <SolidColorBrush x:Key="ToggleButtonBorderBrush" Color="Transparent"/>
+            <SolidColorBrush x:Key="ToggleButtonBorderBrushPointerOver" Color="Transparent"/>
+            <SolidColorBrush x:Key="ToggleButtonBorderBrushPressed" Color="Transparent"/>
+            <SolidColorBrush x:Key="ToggleButtonBorderBrushChecked" Color="#14000000"/>
+            <SolidColorBrush x:Key="ToggleButtonBorderBrushCheckedPointerOver" Color="#1F000000"/>
+          </ResourceDictionary>
+          <ResourceDictionary x:Key="HighContrast"/>
+        </ResourceDictionary.ThemeDictionaries>
+        <Storyboard x:Name="PageEntrance" FillBehavior="Stop">
+          <DoubleAnimation Storyboard.TargetName="Layout" Storyboard.TargetProperty="Opacity"
+                           From="0.6" To="1" Duration="0:0:0.18"/>
+          <DoubleAnimation Storyboard.TargetName="PageOffset" Storyboard.TargetProperty="Y"
+                           From="8" To="0" Duration="0:0:0.18">
+            <DoubleAnimation.EasingFunction>
+              <CubicEase EasingMode="EaseOut"/>
+            </DoubleAnimation.EasingFunction>
+          </DoubleAnimation>
+        </Storyboard>
+        <Style x:Key="Card" TargetType="Border">
+          <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+          <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+          <Setter Property="BorderThickness" Value="1"/>
+          <Setter Property="CornerRadius" Value="16"/>
+          <Setter Property="Padding" Value="20,16"/>
+        </Style>
+        <Style x:Key="GroupCard" TargetType="Border">
+          <Setter Property="Background" Value="{ThemeResource CardBackgroundFillColorDefaultBrush}"/>
+          <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+          <Setter Property="BorderThickness" Value="1"/>
+          <Setter Property="CornerRadius" Value="16"/>
+          <Setter Property="Padding" Value="0"/>
+        </Style>
+        <Style x:Key="SegmentedTrack" TargetType="Border">
+          <Setter Property="Background" Value="{ThemeResource SubtleFillColorSecondaryBrush}"/>
+          <Setter Property="BorderBrush" Value="{ThemeResource CardStrokeColorDefaultBrush}"/>
+          <Setter Property="BorderThickness" Value="1"/>
+          <Setter Property="CornerRadius" Value="10"/>
+          <Setter Property="Padding" Value="3"/>
+        </Style>
+        <Style x:Key="SectionLabel" TargetType="TextBlock">
+          <Setter Property="FontSize" Value="13"/>
+          <Setter Property="FontWeight" Value="SemiBold"/>
+          <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+          <Setter Property="Margin" Value="4,8,0,0"/>
+        </Style>
+        <Style x:Key="CardHeading" TargetType="TextBlock">
+          <Setter Property="FontWeight" Value="SemiBold"/>
+          <Setter Property="FontSize" Value="16"/>
+          <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="Subtle" TargetType="TextBlock">
+          <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+          <Setter Property="FontSize" Value="13"/>
+          <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="NavIcon" TargetType="FontIcon">
+          <Setter Property="FontSize" Value="16"/>
+          <Setter Property="Width" Value="20"/>
+          <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+          <Setter Property="IsTextScaleFactorEnabled" Value="False"/>
+          <Setter Property="VerticalAlignment" Value="Center"/>
+          <Setter Property="HorizontalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="RowIcon" TargetType="FontIcon">
+          <Setter Property="FontSize" Value="16"/>
+          <Setter Property="Width" Value="20"/>
+          <Setter Property="Foreground" Value="{ThemeResource TextFillColorSecondaryBrush}"/>
+          <Setter Property="IsTextScaleFactorEnabled" Value="False"/>
+          <Setter Property="VerticalAlignment" Value="Center"/>
+          <Setter Property="HorizontalAlignment" Value="Center"/>
+        </Style>
+      </ResourceDictionary>
     </Grid.Resources>
 
     <Grid.RowDefinitions>
@@ -171,13 +221,17 @@
               <TranslateTransform x:Name="PageOffset"/>
             </StackPanel.RenderTransform>
 
-            <!-- 页头面包屑、标题与播放页工具栏 -->
-            <Grid ColumnSpacing="12" MinHeight="40">
+            <!-- 页头面包屑、标题与各页专属工具栏 -->
+            <Grid x:Name="PageHeaderGrid" ColumnSpacing="12" RowSpacing="8" MinHeight="40" SizeChanged="HeaderGridSizeChanged">
+              <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="Auto"/>
+              </Grid.RowDefinitions>
               <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
               </Grid.ColumnDefinitions>
-              <StackPanel Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <StackPanel Grid.Row="0" Grid.Column="0" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                 <Button x:Name="CrumbParent"
                         Content="WinPod"
                         Padding="0"
@@ -197,7 +251,7 @@
                 <TextBlock x:Name="PageTitle" Text="播放" FontSize="28" FontWeight="SemiBold" VerticalAlignment="Center"/>
               </StackPanel>
 
-              <StackPanel x:Name="PlaybackToolbar" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+              <StackPanel x:Name="PlaybackToolbar" Grid.Row="0" Grid.Column="1" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
                 <ComboBox x:Name="Speakers"
                           MinWidth="156"
                           MaxWidth="240"
@@ -248,6 +302,71 @@
                     </MenuFlyout>
                   </DropDownButton.Flyout>
                 </DropDownButton>
+              </StackPanel>
+
+              <StackPanel x:Name="MixerToolbar" Grid.Row="0" Grid.Column="1" Visibility="Collapsed" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <ComboBox x:Name="AppList"
+                          MinWidth="176"
+                          MaxWidth="248"
+                          CornerRadius="8"
+                          DisplayMemberPath="Name"
+                          PlaceholderText="让程序播放声音后刷新"
+                          AutomationProperties.Name="选择程序"
+                          SelectionChanged="AppSelected"/>
+                <Button Width="32"
+                        Height="32"
+                        Padding="0"
+                        CornerRadius="8"
+                        Click="RefreshStudioClick"
+                        VerticalAlignment="Center"
+                        ToolTipService.ToolTip="刷新程序列表"
+                        AutomationProperties.Name="刷新程序列表">
+                  <FontIcon Glyph="&#xE72C;" FontSize="13"/>
+                </Button>
+                <Border Style="{StaticResource SegmentedTrack}" CornerRadius="9" Padding="3" VerticalAlignment="Center">
+                  <Grid ColumnSpacing="2">
+                    <Grid.ColumnDefinitions>
+                      <ColumnDefinition Width="Auto"/>
+                      <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <ToggleButton x:Name="ManualMix"
+                                  Grid.Column="0"
+                                  Content="点击应用"
+                                  Tag="manual"
+                                  Click="MixModeClick"
+                                  BorderThickness="0"
+                                  CornerRadius="6"
+                                  Padding="10,4"
+                                  FontSize="12"
+                                  AutomationProperties.Name="点击应用"/>
+                    <ToggleButton x:Name="LiveMix"
+                                  Grid.Column="1"
+                                  Content="即时生效"
+                                  Tag="live"
+                                  Click="MixModeClick"
+                                  BorderThickness="0"
+                                  CornerRadius="6"
+                                  Padding="10,4"
+                                  FontSize="12"
+                                  AutomationProperties.Name="即时生效"/>
+                  </Grid>
+                </Border>
+              </StackPanel>
+
+              <StackPanel x:Name="LogsToolbar" Grid.Row="0" Grid.Column="1" Visibility="Collapsed" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+                <Button x:Name="LogMark"
+                        Content="标记卡顿"
+                        Click="MarkClick"
+                        CornerRadius="8"
+                        Padding="12,5"
+                        FontSize="13"/>
+                <Button x:Name="ExportLogsButton"
+                        Content="导出…"
+                        Click="ExportClick"
+                        CornerRadius="8"
+                        Padding="12,5"
+                        FontSize="13"
+                        AutomationProperties.Name="导出运行记录"/>
               </StackPanel>
             </Grid>
 
@@ -464,57 +583,8 @@
                             LargeChange="20"
                             ValueChanged="LatencySliderChanged"
                             AutomationProperties.Name="目标延迟"/>
-                    <Border CornerRadius="10"
-                            Padding="3"
-                            Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                            BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                            BorderThickness="1">
+                    <Border Style="{StaticResource SegmentedTrack}">
                       <Grid x:Name="LatencyPresets" ColumnSpacing="3">
-                        <Grid.Resources>
-                          <ResourceDictionary>
-                            <ResourceDictionary.ThemeDictionaries>
-                              <ResourceDictionary x:Key="Default">
-                                <SolidColorBrush x:Key="ToggleButtonBackground" Color="Transparent"/>
-                                <SolidColorBrush x:Key="ToggleButtonBackgroundPointerOver" Color="#14FFFFFF"/>
-                                <SolidColorBrush x:Key="ToggleButtonBackgroundPressed" Color="#1FFFFFFF"/>
-                                <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="#FF3A3A3D"/>
-                                <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="#FF454549"/>
-                                <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPressed" Color="#FF323235"/>
-                                <SolidColorBrush x:Key="ToggleButtonForeground" Color="#9EEBEBF5"/>
-                                <SolidColorBrush x:Key="ToggleButtonForegroundPointerOver" Color="#FFFFFFFF"/>
-                                <SolidColorBrush x:Key="ToggleButtonForegroundPressed" Color="#FFFFFFFF"/>
-                                <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#FFFFFFFF"/>
-                                <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="#FFFFFFFF"/>
-                                <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPressed" Color="#FFFFFFFF"/>
-                                <SolidColorBrush x:Key="ToggleButtonBorderBrush" Color="Transparent"/>
-                                <SolidColorBrush x:Key="ToggleButtonBorderBrushPointerOver" Color="Transparent"/>
-                                <SolidColorBrush x:Key="ToggleButtonBorderBrushPressed" Color="Transparent"/>
-                                <SolidColorBrush x:Key="ToggleButtonBorderBrushChecked" Color="#24FFFFFF"/>
-                                <SolidColorBrush x:Key="ToggleButtonBorderBrushCheckedPointerOver" Color="#2EFFFFFF"/>
-                              </ResourceDictionary>
-                              <ResourceDictionary x:Key="Light">
-                                <SolidColorBrush x:Key="ToggleButtonBackground" Color="Transparent"/>
-                                <SolidColorBrush x:Key="ToggleButtonBackgroundPointerOver" Color="#0D000000"/>
-                                <SolidColorBrush x:Key="ToggleButtonBackgroundPressed" Color="#17000000"/>
-                                <SolidColorBrush x:Key="ToggleButtonBackgroundChecked" Color="#FFFFFFFF"/>
-                                <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPointerOver" Color="#FFF9F9FB"/>
-                                <SolidColorBrush x:Key="ToggleButtonBackgroundCheckedPressed" Color="#FFF2F2F7"/>
-                                <SolidColorBrush x:Key="ToggleButtonForeground" Color="#BA3C3C43"/>
-                                <SolidColorBrush x:Key="ToggleButtonForegroundPointerOver" Color="#FF000000"/>
-                                <SolidColorBrush x:Key="ToggleButtonForegroundPressed" Color="#FF000000"/>
-                                <SolidColorBrush x:Key="ToggleButtonForegroundChecked" Color="#FF000000"/>
-                                <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPointerOver" Color="#FF000000"/>
-                                <SolidColorBrush x:Key="ToggleButtonForegroundCheckedPressed" Color="#FF000000"/>
-                                <SolidColorBrush x:Key="ToggleButtonBorderBrush" Color="Transparent"/>
-                                <SolidColorBrush x:Key="ToggleButtonBorderBrushPointerOver" Color="Transparent"/>
-                                <SolidColorBrush x:Key="ToggleButtonBorderBrushPressed" Color="Transparent"/>
-                                <SolidColorBrush x:Key="ToggleButtonBorderBrushChecked" Color="#14000000"/>
-                                <SolidColorBrush x:Key="ToggleButtonBorderBrushCheckedPointerOver" Color="#1F000000"/>
-                              </ResourceDictionary>
-                              <ResourceDictionary x:Key="HighContrast"/>
-                            </ResourceDictionary.ThemeDictionaries>
-                          </ResourceDictionary>
-                        </Grid.Resources>
                         <Grid.ColumnDefinitions>
                           <ColumnDefinition/>
                           <ColumnDefinition/>
@@ -626,80 +696,106 @@
 
             <!-- ==================== 第 2 页：运行记录 ==================== -->
             <StackPanel x:Name="LogPage" Visibility="Collapsed" Spacing="16">
-              <Border Style="{StaticResource Card}">
+              <!-- 带 1：3 列遥测 KPI 状态条 -->
+              <Grid x:Name="LogKpiGrid" ColumnSpacing="12" SizeChanged="LogKpiSizeChanged">
+                <Grid.ColumnDefinitions>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="*"/>
+                  <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+                <Border x:Name="KpiCard1" Grid.Column="0" Style="{StaticResource Card}" CornerRadius="16" Padding="20,16">
+                  <StackPanel Spacing="6">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Ellipse Width="6" Height="6" Fill="#30D158" VerticalAlignment="Center"/>
+                      <TextBlock Text="采集到发送 p95" Style="{StaticResource Subtle}" FontSize="13"/>
+                    </StackPanel>
+                    <TextBlock x:Name="StatLocalValue" Text="—" FontSize="26" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
+                    <TextBlock Text="本地音频调度耗时" Style="{StaticResource Subtle}" FontSize="12"/>
+                  </StackPanel>
+                </Border>
+                <Border x:Name="KpiCard2" Grid.Column="1" Style="{StaticResource Card}" CornerRadius="16" Padding="20,16">
+                  <StackPanel Spacing="6">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Ellipse Width="6" Height="6" Fill="#0A84FF" VerticalAlignment="Center"/>
+                      <TextBlock Text="网络反馈延迟" Style="{StaticResource Subtle}" FontSize="13"/>
+                    </StackPanel>
+                    <TextBlock x:Name="StatNetworkValue" Text="—" FontSize="26" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
+                    <TextBlock Text="AirPlay 2 往返反馈" Style="{StaticResource Subtle}" FontSize="12"/>
+                  </StackPanel>
+                </Border>
+                <Border x:Name="KpiCard3" Grid.Column="2" Style="{StaticResource Card}" CornerRadius="16" Padding="20,16">
+                  <StackPanel Spacing="6">
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                      <Ellipse Width="6" Height="6" Fill="#FF9F0A" VerticalAlignment="Center"/>
+                      <TextBlock Text="欠载 / 过期包" Style="{StaticResource Subtle}" FontSize="13"/>
+                    </StackPanel>
+                    <TextBlock x:Name="StatDropValue" Text="—" FontSize="26" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
+                    <TextBlock Text="异常丢帧与超时计数" Style="{StaticResource Subtle}" FontSize="12"/>
+                  </StackPanel>
+                </Border>
+              </Grid>
+
+              <!-- 带 2：五分钟传输趋势图 -->
+              <Border Style="{StaticResource Card}" CornerRadius="16" Padding="24,18">
                 <StackPanel Spacing="12">
                   <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="*"/>
                       <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <StackPanel Grid.Column="0" VerticalAlignment="Center" Spacing="4">
-                      <TextBlock Text="传输遥测" Style="{StaticResource CardHeading}"/>
-                      <TextBlock Text="最近五分钟本地采集调度耗时与网络反馈往返" Style="{StaticResource Subtle}"/>
+                    <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                      <TextBlock Text="五分钟传输趋势" FontSize="15" FontWeight="SemiBold"/>
+                      <TextBlock x:Name="Legend" Text="播放后显示最近五分钟采集与网络反馈趋势。" Style="{StaticResource Subtle}" FontSize="12" Typography.NumeralAlignment="Tabular"/>
                     </StackPanel>
-                    <Button Grid.Column="1" Content="标记卡顿" Click="MarkClick" x:Name="LogMark" CornerRadius="8"/>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+                      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Ellipse Width="6" Height="6" Fill="#30D158" VerticalAlignment="Center"/>
+                        <TextBlock Text="采集到发送" Style="{StaticResource Subtle}" FontSize="12"/>
+                      </StackPanel>
+                      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Ellipse Width="6" Height="6" Fill="#0A84FF" VerticalAlignment="Center"/>
+                        <TextBlock Text="网络反馈" Style="{StaticResource Subtle}" FontSize="12"/>
+                      </StackPanel>
+                      <StackPanel Orientation="Horizontal" Spacing="6" VerticalAlignment="Center">
+                        <Ellipse Width="6" Height="6" Fill="#FF9F0A" VerticalAlignment="Center"/>
+                        <TextBlock Text="卡顿标记" Style="{StaticResource Subtle}" FontSize="12"/>
+                      </StackPanel>
+                    </StackPanel>
                   </Grid>
-
-                  <!-- 3 列关键遥测摘要卡 -->
-                  <Grid ColumnSpacing="12">
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="*"/>
-                      <ColumnDefinition Width="*"/>
-                      <ColumnDefinition Width="*"/>
-                    </Grid.ColumnDefinitions>
-                    <Border Grid.Column="0" CornerRadius="8" Padding="12,8" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                      <StackPanel Spacing="4">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                          <Ellipse Width="6" Height="6" Fill="#30D158" VerticalAlignment="Center"/>
-                          <TextBlock Text="采集到发送 p95" Style="{StaticResource Subtle}"/>
-                        </StackPanel>
-                        <TextBlock x:Name="StatLocalValue" Text="—" FontSize="20" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
-                      </StackPanel>
-                    </Border>
-                    <Border Grid.Column="1" CornerRadius="8" Padding="12,8" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                      <StackPanel Spacing="4">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                          <Ellipse Width="6" Height="6" Fill="#0A84FF" VerticalAlignment="Center"/>
-                          <TextBlock Text="网络反馈延迟" Style="{StaticResource Subtle}"/>
-                        </StackPanel>
-                        <TextBlock x:Name="StatNetworkValue" Text="—" FontSize="20" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
-                      </StackPanel>
-                    </Border>
-                    <Border Grid.Column="2" CornerRadius="8" Padding="12,8" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                      <StackPanel Spacing="4">
-                        <StackPanel Orientation="Horizontal" Spacing="8">
-                          <Ellipse Width="6" Height="6" Fill="#FF9F0A" VerticalAlignment="Center"/>
-                          <TextBlock Text="欠载 / 过期包" Style="{StaticResource Subtle}"/>
-                        </StackPanel>
-                        <TextBlock x:Name="StatDropValue" Text="—" FontSize="20" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
-                      </StackPanel>
-                    </Border>
-                  </Grid>
-
-                  <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="10" Padding="8">
-                    <Canvas x:Name="Chart" Height="112" SizeChanged="ChartSizeChanged"/>
+                  <Border CornerRadius="12"
+                          Padding="12,10"
+                          Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                          BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                          BorderThickness="1">
+                    <Canvas x:Name="Chart" Height="164" SizeChanged="ChartSizeChanged" ActualThemeChanged="ChartThemeChanged"/>
                   </Border>
-                  <TextBlock x:Name="Legend" Style="{StaticResource Subtle}" Typography.NumeralAlignment="Tabular"/>
                 </StackPanel>
               </Border>
 
-              <Border Style="{StaticResource Card}">
-                <StackPanel Spacing="12">
+              <!-- 带 3：事件时间线 -->
+              <Border Style="{StaticResource Card}" CornerRadius="16" Padding="24,18">
+                <StackPanel Spacing="10">
                   <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
                       <ColumnDefinition Width="*"/>
                       <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <TextBlock Grid.Column="0" Text="运行事件" Style="{StaticResource CardHeading}"/>
-                    <Button Grid.Column="1" Content="导出…" Click="ExportClick" CornerRadius="8" AutomationProperties.Name="导出运行记录"/>
+                    <TextBlock Grid.Column="0" Text="运行事件" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <TextBlock x:Name="EventCountLabel"
+                               Grid.Column="1"
+                               Text="暂无记录"
+                               FontSize="12"
+                               Foreground="{ThemeResource TextFillColorSecondaryBrush}"
+                               Typography.NumeralAlignment="Tabular"
+                               VerticalAlignment="Center"/>
                   </Grid>
                   <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"/>
-                  <ListView x:Name="Timeline" MaxHeight="360" SelectionMode="None" HorizontalContentAlignment="Stretch" AutomationProperties.Name="中文事件时间线">
+                  <ListView x:Name="Timeline" MaxHeight="420" SelectionMode="None" HorizontalContentAlignment="Stretch" AutomationProperties.Name="中文事件时间线">
                     <ListView.ItemTemplate>
                       <DataTemplate>
-                        <StackPanel Padding="4,8" Spacing="4">
-                          <TextBlock Text="{Binding Heading}" FontWeight="SemiBold" FontSize="14" Typography.NumeralAlignment="Tabular" TextWrapping="Wrap"/>
-                          <TextBlock Text="{Binding Details}" Style="{StaticResource Subtle}"/>
+                        <StackPanel Padding="4,10" Spacing="4">
+                          <TextBlock Text="{Binding Heading}" FontWeight="SemiBold" FontSize="13.5" Typography.NumeralAlignment="Tabular" TextWrapping="Wrap"/>
+                          <TextBlock Text="{Binding Details}" Style="{StaticResource Subtle}" FontSize="12.5"/>
                         </StackPanel>
                       </DataTemplate>
                     </ListView.ItemTemplate>
@@ -710,138 +806,215 @@
 
             <!-- ==================== 第 1 页：混音台 ==================== -->
             <StackPanel x:Name="RoutingPage" Visibility="Collapsed" Spacing="16">
-              <Border Style="{StaticResource Card}">
-                <StackPanel Spacing="12">
-                  <Grid ColumnSpacing="8">
-                    <Grid.ColumnDefinitions>
-                      <ColumnDefinition Width="*"/>
-                      <ColumnDefinition Width="Auto"/>
-                      <ColumnDefinition Width="Auto"/>
-                    </Grid.ColumnDefinitions>
-                    <ComboBox Grid.Column="0"
-                              x:Name="AppList"
-                              CornerRadius="8"
-                              HorizontalAlignment="Stretch"
-                              DisplayMemberPath="Name"
-                              PlaceholderText="让程序播放声音后刷新"
-                              AutomationProperties.Name="选择程序"
-                              SelectionChanged="AppSelected"/>
-                    <Button Grid.Column="1" Content="刷新" Click="RefreshStudioClick" CornerRadius="8"/>
-                    <StackPanel Grid.Column="2" Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
-                      <ToggleButton x:Name="ManualMix" Content="点击应用" Tag="manual" Click="MixModeClick" CornerRadius="8" Padding="12,6"/>
-                      <ToggleButton x:Name="LiveMix" Content="即时生效" Tag="live" Click="MixModeClick" CornerRadius="8" Padding="12,6"/>
+              <!-- 带 1：精简状态条 -->
+              <Border CornerRadius="12"
+                      Padding="16,10"
+                      Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                      BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                      BorderThickness="1">
+                <Grid ColumnSpacing="10">
+                  <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                  </Grid.ColumnDefinitions>
+                  <FontIcon Grid.Column="0" Style="{StaticResource RowIcon}" Glyph="&#xE9E9;" FontSize="14"/>
+                  <TextBlock x:Name="EqHint" Grid.Column="1" Text="选择要调整的程序" Style="{StaticResource Subtle}" FontSize="12.5" VerticalAlignment="Center"/>
+                  <Button Grid.Column="2"
+                          Click="OpenAudioSettingsClick"
+                          Background="Transparent"
+                          BorderThickness="0"
+                          CornerRadius="8"
+                          Padding="8,4"
+                          VerticalAlignment="Center"
+                          AutomationProperties.Name="前往默认声卡设置">
+                    <StackPanel Orientation="Horizontal" Spacing="4" VerticalAlignment="Center">
+                      <TextBlock Text="默认声卡设置" FontSize="12" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                      <FontIcon Glyph="&#xE76C;" FontSize="10" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
                     </StackPanel>
-                  </Grid>
-                  <Border CornerRadius="8" Padding="12,8" Background="{ThemeResource SubtleFillColorSecondaryBrush}">
-                    <Grid ColumnSpacing="8">
-                      <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*"/>
-                        <ColumnDefinition Width="Auto"/>
-                      </Grid.ColumnDefinitions>
-                      <TextBlock x:Name="EqHint" Text="选择要调整的程序" Style="{StaticResource Subtle}" VerticalAlignment="Center"/>
-                      <Button Grid.Column="1"
-                              Content="默认声卡设置 →"
-                              Click="OpenAudioSettingsClick"
-                              Background="Transparent"
-                              BorderThickness="0"
-                              Padding="8,2"
-                              FontSize="12"
-                              Foreground="{ThemeResource AccentTextFillColorPrimaryBrush}"
-                              VerticalAlignment="Center"
-                              AutomationProperties.Name="前往默认声卡设置"/>
-                    </Grid>
-                  </Border>
+                  </Button>
+                </Grid>
+              </Border>
+
+              <!-- 无发声程序时的空态提示 -->
+              <Border x:Name="MixerEmptyCard" Style="{StaticResource Card}" CornerRadius="16" Padding="24,36" Visibility="Collapsed">
+                <StackPanel Spacing="8" HorizontalAlignment="Center">
+                  <FontIcon Glyph="&#xE9E9;" FontSize="28" Foreground="{ThemeResource TextFillColorSecondaryBrush}" HorizontalAlignment="Center"/>
+                  <TextBlock Text="当前没有发声的程序" FontSize="16" FontWeight="SemiBold" HorizontalAlignment="Center"/>
+                  <TextBlock Text="让播放器或浏览器开始播放声音后，点击右上角刷新按钮即可为它单独指定输出、音量和均衡器。"
+                             Style="{StaticResource Subtle}"
+                             TextAlignment="Center"
+                             MaxWidth="420"
+                             HorizontalAlignment="Center"/>
                 </StackPanel>
               </Border>
 
               <StackPanel x:Name="RuleEditor" Spacing="16">
-                <Grid x:Name="MixTopRow" ColumnSpacing="12" RowSpacing="12" SizeChanged="MixTopSizeChanged">
-                  <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="*"/>
-                    <ColumnDefinition Width="*"/>
-                  </Grid.ColumnDefinitions>
-                  <Grid.RowDefinitions>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="Auto"/>
-                  </Grid.RowDefinitions>
-
-                  <!-- 输出设备 -->
-                  <Border x:Name="MixOutputCard" Grid.Row="0" Grid.Column="0" Style="{StaticResource Card}">
-                    <StackPanel Spacing="12">
-                      <TextBlock Text="输出设备" Style="{StaticResource CardHeading}"/>
-                      <Grid x:Name="OutputShortcuts" ColumnSpacing="8">
+                <!-- 带 2：原生分组路由与音量控制面板 -->
+                <Border Style="{StaticResource GroupCard}" CornerRadius="16">
+                  <StackPanel>
+                    <!-- 行 1：输出设备 -->
+                    <StackPanel Padding="24,18" Spacing="12">
+                      <Grid x:Name="RouteOutputHeader" ColumnSpacing="12" RowSpacing="8" SizeChanged="RouteOutputHeaderSizeChanged">
+                        <Grid.RowDefinitions>
+                          <RowDefinition Height="Auto"/>
+                          <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
                         <Grid.ColumnDefinitions>
-                          <ColumnDefinition/>
-                          <ColumnDefinition/>
-                          <ColumnDefinition/>
+                          <ColumnDefinition Width="*"/>
+                          <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Row="0" Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                          <TextBlock Text="输出设备" FontSize="15" FontWeight="SemiBold"/>
+                          <TextBlock Text="为此程序指定独立音频去向" Style="{StaticResource Subtle}" FontSize="12"/>
+                        </StackPanel>
+                        <ComboBox x:Name="RouteOutput"
+                                  Grid.Row="0"
+                                  Grid.Column="1"
+                                  MinWidth="200"
+                                  MaxWidth="320"
+                                  CornerRadius="8"
+                                  DisplayMemberPath="Name"
+                                  HorizontalAlignment="Stretch"
+                                  AutomationProperties.Name="选择具体输出设备"
+                                  SelectionChanged="OutputSelected"/>
                       </Grid>
-                      <ComboBox x:Name="RouteOutput" CornerRadius="8" DisplayMemberPath="Name" HorizontalAlignment="Stretch" AutomationProperties.Name="选择具体输出设备" SelectionChanged="OutputSelected"/>
+                      <Border Style="{StaticResource SegmentedTrack}">
+                        <Grid x:Name="OutputShortcuts" ColumnSpacing="3">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition/>
+                            <ColumnDefinition/>
+                            <ColumnDefinition/>
+                          </Grid.ColumnDefinitions>
+                        </Grid>
+                      </Border>
                     </StackPanel>
-                  </Border>
 
-                  <!-- 程序音量 -->
-                  <Border x:Name="MixLevelCard" Grid.Row="0" Grid.Column="1" Style="{StaticResource Card}">
-                    <StackPanel Spacing="8">
-                      <TextBlock Text="程序音量" Style="{StaticResource CardHeading}"/>
-                      <Slider x:Name="AppLevel" Minimum="0" Maximum="100" StepFrequency="1" AutomationProperties.Name="程序音量" ValueChanged="AppVolumeLabel"/>
-                      <Grid x:Name="LevelShortcuts" ColumnSpacing="8">
+                    <Rectangle Height="1" Margin="24,0" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+
+                    <!-- 行 2：程序音量 -->
+                    <StackPanel Padding="24,18" Spacing="10">
+                      <Grid ColumnSpacing="12">
                         <Grid.ColumnDefinitions>
-                          <ColumnDefinition/>
-                          <ColumnDefinition/>
-                          <ColumnDefinition/>
-                          <ColumnDefinition/>
-                          <ColumnDefinition/>
+                          <ColumnDefinition Width="*"/>
+                          <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                          <TextBlock Text="程序音量" FontSize="15" FontWeight="SemiBold"/>
+                          <TextBlock Text="独立调节此程序的相对响度" Style="{StaticResource Subtle}" FontSize="12"/>
+                        </StackPanel>
+                        <TextBlock x:Name="AppVolumeValue"
+                                   Grid.Column="1"
+                                   Text="100%"
+                                   FontSize="22"
+                                   FontWeight="SemiBold"
+                                   Typography.NumeralAlignment="Tabular"
+                                   VerticalAlignment="Center"/>
                       </Grid>
+                      <Slider x:Name="AppLevel"
+                              Minimum="0"
+                              Maximum="100"
+                              StepFrequency="1"
+                              AutomationProperties.Name="程序音量"
+                              ValueChanged="AppVolumeLabel"/>
+                      <Border Style="{StaticResource SegmentedTrack}">
+                        <Grid x:Name="LevelShortcuts" ColumnSpacing="3">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition/>
+                            <ColumnDefinition/>
+                            <ColumnDefinition/>
+                            <ColumnDefinition/>
+                            <ColumnDefinition/>
+                          </Grid.ColumnDefinitions>
+                        </Grid>
+                      </Border>
                     </StackPanel>
-                  </Border>
-                </Grid>
+                  </StackPanel>
+                </Border>
 
-                <!-- 均衡器卡片 -->
-                <Border Style="{StaticResource Card}">
-                  <StackPanel Spacing="12">
+                <!-- 带 3：逐程序声学均衡器工作台 -->
+                <Border Style="{StaticResource Card}" CornerRadius="16" Padding="24,20">
+                  <StackPanel Spacing="14">
                     <Grid ColumnSpacing="12">
                       <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
                       </Grid.ColumnDefinitions>
-                      <TextBlock Grid.Column="0" Text="逐程序均衡器" Style="{StaticResource CardHeading}"/>
-                      <RadioButtons Grid.Column="1" x:Name="EqMode" MaxColumns="2" SelectedIndex="0" AutomationProperties.Name="均衡器视图" SelectionChanged="EqModeChanged">
-                        <x:String>简易</x:String>
-                        <x:String>详细</x:String>
-                      </RadioButtons>
-                      <ToggleSwitch Grid.Column="2" x:Name="EqOn" OnContent="" OffContent="" Toggled="EqualizerToggled" AutomationProperties.Name="启用此程序的均衡器" MinWidth="0"/>
+                      <StackPanel Grid.Column="0" Spacing="2" VerticalAlignment="Center">
+                        <TextBlock Text="逐程序均衡器" FontSize="15" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="HeadroomNote" Style="{StaticResource Subtle}" FontSize="12" Typography.NumeralAlignment="Tabular"/>
+                      </StackPanel>
+                      <Border Grid.Column="1" Style="{StaticResource SegmentedTrack}" CornerRadius="9" Padding="3" VerticalAlignment="Center">
+                        <Grid ColumnSpacing="2">
+                          <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="Auto"/>
+                          </Grid.ColumnDefinitions>
+                          <ToggleButton x:Name="EqModeSimple"
+                                        Grid.Column="0"
+                                        Content="简易"
+                                        IsChecked="True"
+                                        Tag="simple"
+                                        Click="EqModeButtonClick"
+                                        BorderThickness="0"
+                                        CornerRadius="6"
+                                        Padding="12,4"
+                                        FontSize="12"
+                                        AutomationProperties.Name="简易均衡视图"/>
+                          <ToggleButton x:Name="EqModeDetail"
+                                        Grid.Column="1"
+                                        Content="详细"
+                                        Tag="detail"
+                                        Click="EqModeButtonClick"
+                                        BorderThickness="0"
+                                        CornerRadius="6"
+                                        Padding="12,4"
+                                        FontSize="12"
+                                        AutomationProperties.Name="详细均衡视图"/>
+                        </Grid>
+                      </Border>
+                      <ToggleSwitch Grid.Column="2" x:Name="EqOn" OnContent="" OffContent="" Toggled="EqualizerToggled" AutomationProperties.Name="启用此程序的均衡器" MinWidth="0" VerticalAlignment="Center"/>
                     </Grid>
+
                     <Rectangle Height="1" Fill="{ThemeResource DividerStrokeColorDefaultBrush}"/>
+
                     <Grid ColumnSpacing="8">
                       <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                         <ColumnDefinition Width="Auto"/>
                       </Grid.ColumnDefinitions>
-                      <TextBlock x:Name="EqPresetLabel" Text="音色预设" FontSize="14" VerticalAlignment="Center" FontWeight="SemiBold"/>
-                      <Button Grid.Column="1" Content="降低前置增益" Click="ReduceEqGain" CornerRadius="8" ToolTipService.ToolTip="按提升最大的频段预留电平余量"/>
-                      <Button Grid.Column="2" Content="还原曲线" Click="ResetEq" CornerRadius="8"/>
+                      <TextBlock x:Name="EqPresetLabel" Grid.Column="0" Text="音色预设" FontSize="13" FontWeight="SemiBold" Foreground="{ThemeResource TextFillColorSecondaryBrush}" VerticalAlignment="Center"/>
+                      <Button Grid.Column="1" Content="降低前置增益" Click="ReduceEqGain" CornerRadius="8" Padding="10,4" FontSize="12" ToolTipService.ToolTip="按提升最大的频段预留电平余量"/>
+                      <Button Grid.Column="2" Content="还原曲线" Click="ResetEq" CornerRadius="8" Padding="10,4" FontSize="12"/>
                     </Grid>
-                    <Grid x:Name="TonePresets" RowSpacing="8" ColumnSpacing="8">
-                      <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="Auto"/>
-                      </Grid.RowDefinitions>
-                      <Grid.ColumnDefinitions>
-                        <ColumnDefinition/>
-                        <ColumnDefinition/>
-                        <ColumnDefinition/>
-                      </Grid.ColumnDefinitions>
-                    </Grid>
-                    <TextBlock x:Name="HeadroomNote" Style="{StaticResource Subtle}" Typography.NumeralAlignment="Tabular"/>
 
-                    <StackPanel x:Name="SimpleEditor" Spacing="8">
-                      <Border Background="{ThemeResource SubtleFillColorSecondaryBrush}" CornerRadius="10" Padding="8,4">
+                    <Border Style="{StaticResource SegmentedTrack}">
+                      <Grid x:Name="TonePresets" RowSpacing="3" ColumnSpacing="3" SizeChanged="TonePresetsSizeChanged">
+                        <Grid.RowDefinitions>
+                          <RowDefinition Height="Auto"/>
+                          <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                          <ColumnDefinition/>
+                          <ColumnDefinition/>
+                          <ColumnDefinition/>
+                          <ColumnDefinition/>
+                          <ColumnDefinition/>
+                          <ColumnDefinition/>
+                        </Grid.ColumnDefinitions>
+                      </Grid>
+                    </Border>
+
+                    <StackPanel x:Name="SimpleEditor" Spacing="12">
+                      <Border CornerRadius="12"
+                              Padding="12,8"
+                              Background="{ThemeResource SubtleFillColorSecondaryBrush}"
+                              BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                              BorderThickness="1">
                         <Canvas x:Name="ToneGraph"
-                                Height="132"
+                                Height="156"
                                 Background="Transparent"
                                 ActualThemeChanged="ToneThemeChanged"
                                 SizeChanged="ToneSizeChanged"
@@ -850,7 +1023,7 @@
                                 PointerReleased="GraphReleased"
                                 PointerCaptureLost="GraphLost"/>
                       </Border>
-                      <Grid x:Name="SimpleBands" ColumnSpacing="12">
+                      <Grid x:Name="SimpleBands" ColumnSpacing="16">
                         <Grid.ColumnDefinitions>
                           <ColumnDefinition/>
                           <ColumnDefinition/>
@@ -865,7 +1038,7 @@
                                   HorizontalScrollMode="Enabled"
                                   HorizontalScrollBarVisibility="Auto"
                                   HorizontalContentAlignment="Stretch">
-                      <Grid x:Name="DetailBands" MinWidth="550" Padding="4,8" ColumnSpacing="4"/>
+                      <Grid x:Name="DetailBands" MinWidth="560" Padding="4,8" ColumnSpacing="4"/>
                     </ScrollViewer>
                   </StackPanel>
                 </Border>
@@ -874,11 +1047,7 @@
 
             <!-- ==================== 第 3 页：设置（含分段标签页） ==================== -->
             <StackPanel x:Name="SettingsPage" Visibility="Collapsed" Spacing="16">
-              <Border CornerRadius="10"
-                      Padding="4"
-                      Background="{ThemeResource SubtleFillColorSecondaryBrush}"
-                      BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
-                      BorderThickness="1">
+              <Border Style="{StaticResource SegmentedTrack}" Padding="4">
                 <Grid ColumnSpacing="4">
                   <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*"/>

@@ -169,7 +169,11 @@ try {
         foreach($removed in '设备','声音路由','个性化','场景','声音校准'){
             Assert ($null -eq (ByName (Element 'Navigation') $removed) -and $null -eq (ByName (Element 'SettingsNavigation') $removed)) "Removed navigation item: $removed"
         }
-        foreach($page in '混音台','运行记录','设置'){SelectPage $page}
+        SelectPage '混音台'
+        WaitFor { $null -ne (Element 'AppList') -and $null -ne (Element 'EqHint') -and $null -ne (Element 'ManualMix') -and $null -ne (Element 'LiveMix') } 'Mixer page controls missing'
+        SelectPage '运行记录'
+        WaitFor { $null -ne (Element 'LogMark') -and $null -ne (Element 'StatLocalValue') -and $null -ne (Element 'EventCountLabel') -and $null -ne (Element 'Timeline') } 'Logs page controls missing'
+        SelectPage '设置'
         SelectSettingsTab '音频'
         WaitFor { $null -ne (Element 'CableList') } 'Audio settings tab did not open'
         SelectSettingsTab '场景'
