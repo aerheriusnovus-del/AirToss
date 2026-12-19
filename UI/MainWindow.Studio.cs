@@ -217,7 +217,7 @@ public sealed partial class MainWindow
             : !rule.Eq.HasEffect
                 ? "均衡器平直"
                 : studio.Auxiliary == null
-                    ? "缺少独立虚拟均衡通道（需启用 CABLE In 16ch 或虚拟声卡）"
+                    ? "缺少独立虚拟均衡通道（需安装第二套虚拟声卡如 Hi-Fi Cable，或在设置中改用免虚拟声卡直连）"
                     : !app.Active
                         ? "均衡器已启用"
                         : app.Actual == studio.Auxiliary

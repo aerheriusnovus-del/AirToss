@@ -900,7 +900,7 @@
                         <FontIcon Style="{StaticResource RowIcon}" Glyph="&#xE8AB;"/>
                         <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="4">
                           <TextBlock Text="默认输出切换" Style="{StaticResource CardHeading}"/>
-                          <TextBlock Text="支持单套 VB-CABLE 逐程序均衡（CABLE In 16ch）或免虚拟声卡直连" Style="{StaticResource Subtle}"/>
+                          <TextBlock Text="双虚拟声卡（如 VB-CABLE + Hi-Fi Cable）或免虚拟声卡直连均支持逐程序均衡" Style="{StaticResource Subtle}"/>
                         </StackPanel>
                       </Grid>
                       <Grid ColumnSpacing="12">
