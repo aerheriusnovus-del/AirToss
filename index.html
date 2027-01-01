@@ -1,0 +1,760 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AirToss：把声音，抛给 HomePod</title>
+  <meta name="description" content="AirToss 是开源的 AirPlay 2 发送端，能把 Windows 和 Android 的声音发到 HomePod。支持 Windows 逐程序混音与路由、实时平滑延迟、跨设备接力与可选网页中枢，GPL-3.0 免费使用。">
+  <meta name="theme-color" content="#F2F6FA">
+  <meta name="robots" content="index, follow">
+  <link rel="canonical" href="https://aerheriusnovus-del.github.io/AirToss/">
+  <link rel="alternate" hreflang="zh-CN" href="https://aerheriusnovus-del.github.io/AirToss/">
+  <link rel="alternate" hreflang="en" href="https://aerheriusnovus-del.github.io/AirToss/?lang=en">
+  <link rel="alternate" hreflang="x-default" href="https://aerheriusnovus-del.github.io/AirToss/">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="AirToss">
+  <meta property="og:title" content="AirToss：把声音，抛给 HomePod">
+  <meta property="og:description" content="开源 AirPlay 2 发送端，把 Windows 和 Android 的声音直接送到 HomePod。">
+  <meta property="og:url" content="https://aerheriusnovus-del.github.io/AirToss/">
+  <meta property="og:image" content="https://aerheriusnovus-del.github.io/AirToss/assets/img/og-cover.png">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="AirToss 官网封面：Windows 与 Android 真实界面与声波弧线">
+  <meta property="og:locale" content="zh_CN">
+  <meta property="og:locale:alternate" content="en_US">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="AirToss: Toss your audio to HomePod">
+  <meta name="twitter:description" content="An open-source AirPlay 2 sender that brings Windows and Android audio to HomePod, with per-app mixing, live latency control and device-to-device handoff.">
+  <meta name="twitter:image" content="https://aerheriusnovus-del.github.io/AirToss/assets/img/og-cover.png">
+
+  <link rel="icon" href="assets/img/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png">
+  <link rel="manifest" href="site.webmanifest">
+  <link rel="preload" href="assets/fonts/space-grotesk-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="assets/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="assets/css/font.css">
+  <link rel="stylesheet" href="assets/css/styles.css">
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "SoftwareApplication",
+    "name": "AirToss",
+    "applicationCategory": "MultimediaApplication",
+    "applicationSubCategory": "Audio streaming",
+    "operatingSystem": ["Windows 10", "Windows 11", "Android 10"],
+    "softwareVersion": "2.0.0",
+    "description": "Open-source AirPlay 2 audio sender for Windows and Android with per-application routing, smooth live latency transitions, cross-device playback handoff and an optional Web Hub.",
+    "url": "https://aerheriusnovus-del.github.io/AirToss/",
+    "downloadUrl": "https://github.com/aerheriusnovus-del/AirToss/releases/tag/v2.0.0",
+    "license": "https://www.gnu.org/licenses/gpl-3.0.html",
+    "isAccessibleForFree": true,
+    "offers": { "@type": "Offer", "price": 0, "priceCurrency": "USD" },
+    "author": { "@type": "Organization", "name": "aerheriusnovus-del", "url": "https://github.com/aerheriusnovus-del" }
+  }
+  </script>
+</head>
+<body>
+  <a class="skip-link" href="#main" data-i18n="a11y.skip">跳到主要内容</a>
+
+  <header class="site-header" id="top">
+    <div class="container header-inner">
+      <a class="brand-link" href="#top" aria-label="AirToss">
+        <img src="assets/img/logo.png" width="32" height="32" alt="">
+        <span translate="no">AirToss</span>
+      </a>
+      <nav class="primary-nav" aria-label="主导航" data-i18n-aria="a11y.mainNav">
+        <a href="#cross-platform" data-i18n="nav.cross">跨平台</a>
+        <a href="#per-app" data-i18n="nav.mixer">逐应用</a>
+        <a href="#latency" data-i18n="nav.latency">实时延迟</a>
+        <a href="#handoff" data-i18n="nav.handoff">播放接力</a>
+        <a href="#web-hub" data-i18n="nav.hub">Web Hub</a>
+        <a href="#compare" data-i18n="nav.compare">对比</a>
+      </nav>
+      <div class="header-actions">
+        <button type="button" class="lang-btn" id="langToggle" data-i18n-aria="a11y.langSwitch" aria-label="Switch to English">EN</button>
+        <a class="btn btn-primary header-cta" href="#download" data-i18n="nav.download">下载</a>
+        <button type="button" class="menu-btn" id="menuToggle" aria-expanded="false" aria-controls="mobileNav" data-i18n-aria="a11y.menu" aria-label="打开导航菜单">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
+        </button>
+      </div>
+    </div>
+    <nav class="mobile-nav" id="mobileNav" aria-label="移动端导航" data-i18n-aria="a11y.mobileNav" hidden>
+      <div class="container">
+        <ul>
+          <li><a href="#cross-platform" data-i18n="nav.cross">跨平台</a></li>
+          <li><a href="#per-app" data-i18n="nav.mixer">逐应用</a></li>
+          <li><a href="#latency" data-i18n="nav.latency">实时延迟</a></li>
+          <li><a href="#handoff" data-i18n="nav.handoff">播放接力</a></li>
+          <li><a href="#web-hub" data-i18n="nav.hub">Web Hub</a></li>
+          <li><a href="#compare" data-i18n="nav.compare">对比</a></li>
+          <li><a href="#download" data-i18n="nav.downloadFull">下载 AirToss</a></li>
+        </ul>
+      </div>
+    </nav>
+  </header>
+
+  <main id="main" tabindex="-1">
+    <!-- Section 1: Hero -->
+    <header class="hero" aria-labelledby="heroTitle" tabindex="-1">
+      <div class="container intro-grid">
+        <div class="intro-block">
+          <h1 class="display-title" id="heroTitle" data-i18n-html="hero.title">把声音，<br>抛给 HomePod</h1>
+          <p class="hero-lead" data-i18n="hero.lead">开源 AirPlay 2 发送端，把 Windows 和 Android 的声音直接送到 HomePod。</p>
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://github.com/aerheriusnovus-del/AirToss/releases/download/v2.0.0/AirToss-Setup-2.0.0-x64.exe">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 4v11m0 0 4-4m-4 4-4-4M5 19h14"/></svg>
+              <span data-i18n="hero.ctaWin">下载 Windows 版</span>
+            </a>
+            <a class="btn btn-secondary" href="https://github.com/aerheriusnovus-del/AirToss/releases/download/v2.0.0/AirToss-Android-2.1.0-arm64.apk">
+              <span data-i18n="hero.ctaAndroid">下载 Android APK</span>
+            </a>
+          </div>
+          <p class="hero-meta" data-i18n-html="hero.meta">Windows v2.0.0 和 Android v2.1.0 已发布，源码在 <a href="https://github.com/aerheriusnovus-del/AirToss" target="_blank" rel="noopener noreferrer">GitHub</a></p>
+        </div>
+        <figure class="hero-visual">
+          <div class="hero-frames">
+            <div class="hero-rings" aria-hidden="true">
+              <span class="ring ring-a"></span>
+              <span class="ring ring-b"></span>
+              <span class="ring ring-c"></span>
+            </div>
+            <div class="shot-frame hero-main-shot">
+              <img src="assets/img/win-play.webp" data-en-src="assets/img/en/win-play.webp" width="1422" height="891" fetchpriority="high" decoding="async" alt="Windows 版 AirToss 播放页真实截图，显示已发现的 HomePod mini、AirPlay 2 参数与 240 ms 目标延迟控制" data-i18n-alt="alt.winPlay">
+            </div>
+            <figure class="hero-phone">
+              <img src="assets/img/android-play.webp" width="1344" height="2992" alt="Android 手机上的 AirToss 2.1.0 播放页真实截图" data-i18n-alt="alt.androidPlay">
+            </figure>
+          </div>
+          <figcaption class="hero-caption fact-line" data-i18n="hero.caption">Windows 桌面端与 Pixel 8 Pro 播放页实拍</figcaption>
+        </figure>
+      </div>
+    </header>
+
+    <!-- Section 2: Cross-platform streaming -->
+    <section class="section" id="cross-platform" aria-labelledby="s2Title" tabindex="-1">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="s2Title" data-i18n-html="s2.title">电脑和手机都能发</h2>
+          <p class="section-lead" data-i18n="s2.lead">两端共用同一套 Rust 音频引擎，支持单台音箱或一组立体声对。</p>
+        </div>
+        <div class="pipeline-layout">
+          <div class="panel pipeline-panel">
+            <h3 class="pipeline-controls-label" data-i18n="s2.pickLabel">选择声音来源</h3>
+            <div class="source-options" role="group" aria-label="采集来源" data-i18n-aria="s2.pickAria">
+              <button type="button" class="source-btn" data-source="win-system" aria-pressed="true">
+                <span class="src-top" data-i18n="s2.src1Top">Windows 系统声音</span>
+              </button>
+              <button type="button" class="source-btn" data-source="win-app" aria-pressed="false">
+                <span class="src-top" data-i18n="s2.src2Top">Windows 指定程序</span>
+              </button>
+              <button type="button" class="source-btn" data-source="and-system" aria-pressed="false">
+                <span class="src-top" data-i18n="s2.src3Top">Android 系统捕获</span>
+              </button>
+              <button type="button" class="source-btn" data-source="and-shizuku" aria-pressed="false">
+                <span class="src-top" data-i18n="s2.src4Top">Android Shizuku 内录</span>
+              </button>
+            </div>
+            <div class="source-readout" aria-live="polite">
+              <h4 class="source-readout-title" id="sourceTitle">Windows 系统声音（WASAPI 回环）</h4>
+              <p class="source-readout-desc" id="sourceDesc">采集电脑默认输出端的声音发给音箱，键盘音量键可以直接调 HomePod 音量。</p>
+              <p class="source-note" id="sourceNote">支持播放中平滑调延迟（看当前会话是否允许）</p>
+            </div>
+            <div class="pipeline-svg-wrap">
+              <svg viewBox="0 0 720 200" class="route-svg" role="img" aria-label="采集到音箱的信号链路示意图" data-i18n-aria="s2.svgAria">
+                <rect x="16" y="34" width="196" height="72" rx="12" class="pipe-box pipe-box-active"/>
+                <text x="32" y="64" class="pipe-text" id="pipeSrcTitle">Windows 系统</text>
+                <text x="32" y="88" class="pipe-sub" id="pipeSrcSub">WASAPI 回环</text>
+                <path d="M 212 70 C 240 70, 244 98, 272 98" class="pipe-line pipe-line-on pipe-sink-link"/>
+                <rect x="272" y="62" width="176" height="74" rx="12" class="pipe-box pipe-box-active"/>
+                <text x="288" y="93" class="pipe-text" data-i18n="s2.pipeEngine">Rust 音频引擎</text>
+                <text x="288" y="116" class="pipe-sub" data-i18n="s2.pipeEngineSub">重采样与 EQ</text>
+                <path d="M 448 99 C 478 99, 490 100, 522 100" class="pipe-line pipe-line-on pipe-sink-link"/>
+                <path d="M 212 70 C 240 70, 244 98, 272 98" class="pipe-flow is-flowing" pathLength="1"/>
+                <path d="M 448 99 C 478 99, 490 100, 522 100" class="pipe-flow is-flowing" pathLength="1"/>
+                <rect x="522" y="34" width="182" height="132" rx="14" class="pipe-box pipe-box-sink"/>
+                <text x="540" y="78" class="pipe-text" id="pipeSinkTitle">HomePod / mini</text>
+                <text x="540" y="102" class="pipe-sub" data-i18n="s2.pipeSinkSub">单台或一组立体声对</text>
+                <text x="540" y="134" class="pipe-text" id="pipeProtoText">AirPlay 2</text>
+              </svg>
+            </div>
+        <ul class="fact-list cross-facts">
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
+            <span data-i18n-html="s2.f1">Android 只装一个 APK。Shizuku 不可用或采集失败时，会回退到系统捕获。</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
+            <span data-i18n-html="s2.f2">手机端也有简易三段和十段 EQ、前级增益与频响预览，作用于整条 HomePod 音轨。</span>
+          </li>
+          <li>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
+            <span data-i18n-html="s2.f3">路由器开了组播隔离时，可以手动输入音箱的 IPv4 地址和 PIN 码连接。</span>
+          </li>
+        </ul>
+          </div>
+          <div class="phone-showcase">
+            <div class="portrait-shot">
+              <img src="assets/img/android-play.webp" width="1344" height="2992" loading="lazy" decoding="async" alt="Android AirToss 播放页，展示目标延迟、预设与局域网 HomePod 列表" data-i18n-alt="alt.androidPlayFull">
+            </div>
+            <p class="phone-caption" data-i18n="s2.caption">Android 2.1.0 播放页（Pixel 8 Pro）</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 3: Per-app control -->
+    <section class="section" id="per-app" aria-labelledby="s3Title" tabindex="-1">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="s3Title" data-i18n="s3.title">按应用分开路由和调音</h2>
+          <p class="section-lead" data-i18n="s3.lead">Windows 端可以只采集某个程序的声音。比如音乐送去 HomePod，游戏和语音留在电脑扬声器。</p>
+        </div>
+        <div class="panel mixer-bench" data-ui>
+          <div class="bench-grid">
+            <div>
+              <div class="bench-head">
+                <h3 data-i18n="s3.benchTitle">路由演示台</h3>
+                <button type="button" class="btn-ghost" id="mixerReset" data-i18n="s3.reset">还原默认</button>
+              </div>
+              <div class="app-row" data-app-row="0">
+                <div class="app-name">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 18V5l11-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="17" cy="16" r="3"/></svg>
+                  <span translate="no">Spotify.exe</span>
+                </div>
+                <select class="app-route" data-route-idx="0" data-i18n-aria="s3.routeAria1" aria-label="Spotify 输出去向">
+                  <option value="airplay" selected data-i18n="s3.optHomepod">HomePod</option>
+                  <option value="local" data-i18n="s3.optLocal">电脑扬声器</option>
+                </select>
+                <div class="app-vol-label">
+                  <input type="range" min="0" max="100" value="90" data-vol-idx="0" data-i18n-aria="s3.volAria1" aria-label="Spotify 音量">
+                  <output data-vol-out="0">90%</output>
+                  <button type="button" class="mute-btn" data-mute-idx="0" aria-pressed="false" data-i18n="s3.mute">静音</button>
+                </div>
+              </div>
+              <div class="app-row" data-app-row="1">
+                <div class="app-name">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18-3-3.5-3-14.5 0-18Z"/></svg>
+                  <span translate="no">chrome.exe</span>
+                </div>
+                <select class="app-route" data-route-idx="1" data-i18n-aria="s3.routeAria2" aria-label="chrome 输出去向">
+                  <option value="airplay" selected data-i18n="s3.optHomepod">HomePod</option>
+                  <option value="local" data-i18n="s3.optLocal">电脑扬声器</option>
+                </select>
+                <div class="app-vol-label">
+                  <input type="range" min="0" max="100" value="65" data-vol-idx="1" data-i18n-aria="s3.volAria2" aria-label="chrome 音量">
+                  <output data-vol-out="1">65%</output>
+                  <button type="button" class="mute-btn" data-mute-idx="1" aria-pressed="false" data-i18n="s3.mute">静音</button>
+                </div>
+              </div>
+              <div class="app-row" data-app-row="2">
+                <div class="app-name">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 8h10a4 4 0 0 1 4 4v3a2 2 0 0 1-3.4 1.4L16 15H8l-1.6 1.4A2 2 0 0 1 3 15v-3a4 4 0 0 1 4-4Z"/><path d="M8 11v2m-1-1h2m6-1h.01m2 2h.01"/></svg>
+                  <span translate="no">cs2.exe</span>
+                </div>
+                <select class="app-route" data-route-idx="2" data-i18n-aria="s3.routeAria3" aria-label="CS2 输出去向">
+                  <option value="airplay" data-i18n="s3.optHomepod">HomePod</option>
+                  <option value="local" selected data-i18n="s3.optLocal">电脑扬声器</option>
+                </select>
+                <div class="app-vol-label">
+                  <input type="range" min="0" max="100" value="80" data-vol-idx="2" data-i18n-aria="s3.volAria3" aria-label="CS2 音量">
+                  <output data-vol-out="2">80%</output>
+                  <button type="button" class="mute-btn" data-mute-idx="2" aria-pressed="false" data-i18n="s3.mute">静音</button>
+                </div>
+              </div>
+              <div class="app-row" data-app-row="3">
+                <div class="app-name">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a8 8 0 0 1-8 8H5l-2 2V12a8 8 0 0 1 8-8h2a8 8 0 0 1 8 8Z"/><path d="M9 12h.01M15 12h.01"/></svg>
+                  <span translate="no">Discord.exe</span>
+                </div>
+                <select class="app-route" data-route-idx="3" data-i18n-aria="s3.routeAria4" aria-label="Discord 输出去向">
+                  <option value="airplay" data-i18n="s3.optHomepod">HomePod</option>
+                  <option value="local" selected data-i18n="s3.optLocal">电脑扬声器</option>
+                </select>
+                <div class="app-vol-label">
+                  <input type="range" min="0" max="100" value="75" data-vol-idx="3" data-i18n-aria="s3.volAria4" aria-label="Discord 音量">
+                  <output data-vol-out="3">75%</output>
+                  <button type="button" class="mute-btn" data-mute-idx="3" aria-pressed="false" data-i18n="s3.mute">静音</button>
+                </div>
+              </div>
+            </div>
+            <div class="route-stage">
+              <svg class="route-svg" viewBox="0 0 560 356" role="img" aria-label="应用音频实时路由图" data-i18n-aria="s3.svgAria">
+                <rect x="12" y="20" width="144" height="54" rx="10" class="route-node route-node-active" data-route-box="0"/>
+                <text x="26" y="43" class="route-label">Spotify</text>
+                <text x="26" y="63" class="route-sub" data-route-sub="0">90%</text>
+                <rect x="12" y="92" width="144" height="54" rx="10" class="route-node route-node-active" data-route-box="1"/>
+                <text x="26" y="115" class="route-label">Chrome</text>
+                <text x="26" y="135" class="route-sub" data-route-sub="1">65%</text>
+                <rect x="12" y="164" width="144" height="54" rx="10" class="route-node" data-route-box="2"/>
+                <text x="26" y="187" class="route-label">CS2</text>
+                <text x="26" y="207" class="route-sub" data-route-sub="2">80%</text>
+                <rect x="12" y="236" width="144" height="54" rx="10" class="route-node" data-route-box="3"/>
+                <text x="26" y="259" class="route-label">Discord</text>
+                <text x="26" y="279" class="route-sub" data-route-sub="3">75%</text>
+
+                <path data-route-path="0" class="route-path" d="M 156 47 C 268 47, 276 88, 396 88"/>
+                <path data-route-path="1" class="route-path" d="M 156 119 C 268 119, 276 116, 396 116"/>
+                <path data-route-path="2" class="route-path route-path-local" d="M 156 191 C 268 191, 276 258, 396 258"/>
+                <path data-route-path="3" class="route-path route-path-local" d="M 156 263 C 268 263, 276 286, 396 286"/>
+
+                <path data-route-flow="0" class="pipe-flow is-flowing" pathLength="1" d="M 156 47 C 268 47, 276 88, 396 88"/>
+                <path data-route-flow="1" class="pipe-flow is-flowing" pathLength="1" d="M 156 119 C 268 119, 276 116, 396 116"/>
+
+                <rect x="396" y="52" width="152" height="86" rx="12" class="route-node route-node-active"/>
+                <text x="412" y="88" class="route-label" data-i18n="s3.destHomepod">HomePod</text>
+                <text x="412" y="112" class="route-sub">AirPlay 2</text>
+                <rect x="396" y="222" width="152" height="86" rx="12" class="route-node"/>
+                <text x="412" y="258" class="route-label" data-i18n="s3.destLocal">电脑扬声器</text>
+                <text x="412" y="282" class="route-sub" data-i18n="s3.destLocalSub">本机输出</text>
+                <text x="280" y="338" text-anchor="middle" class="route-sub" data-i18n="s3.svgHint">改动左侧的路由、音量或静音即可看到连线变化</text>
+              </svg>
+              <div class="route-summary">
+                <span id="mixerSummary">2 个应用送往 HomePod / 2 个留在本机</span>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="bench-bottom">
+          <figure class="shot-figure">
+            <div class="shot-frame wide-shot-scroll" tabindex="0" role="region" aria-label="横向滑动查看 Windows 混音台完整截图" data-i18n-aria="s3.scrollAria">
+              <img src="assets/img/win-mixer.webp" data-en-src="assets/img/en/win-mixer.webp" width="1422" height="891" loading="lazy" decoding="async" alt="Windows 混音台真实截图，显示输出设备路由、程序音量与逐程序均衡器" data-i18n-alt="alt.winMixer">
+            </div>
+            <figcaption class="figure-caption fact-line" data-i18n-html="s3.winCaption">Windows 混音台：输出路由与程序音量<span class="only-mobile-inline">（左右滑动查看）</span></figcaption>
+          </figure>
+          <figure class="shot-figure android-eq-block">
+            <div class="portrait-shot">
+              <img src="assets/img/android-eq.webp" width="1344" height="2992" loading="lazy" decoding="async" alt="Android 混音台详细均衡器真实截图，显示十段调节、预设和频率响应曲线" data-i18n-alt="alt.androidEq">
+            </div>
+            <figcaption class="figure-caption eq-notes fact-line" data-i18n="s3.androidCaption">Android 混音台：整条音轨的十段 EQ</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 4: Dynamic latency -->
+    <section class="section section-tint" id="latency" aria-labelledby="s4Title" tabindex="-1">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="s4Title" data-i18n="s4.title">边播放边调延迟</h2>
+          <p class="section-lead" data-i18n-html="s4.lead">会话内用 <abbr title="Waveform Similarity Overlap-Add">WSOLA</abbr> 或有界重采样平滑调延迟；超出范围则标为非无缝重配置。</p>
+        </div>
+        <div class="latency-grid">
+          <div class="panel latency-lab" data-ui>
+            <div class="lab-top">
+              <span class="pipeline-controls-label" data-i18n="s4.targetLabel">目标延迟</span>
+              <div class="lab-target-readout"><span id="latencyTargetVal">240</span><small>ms</small></div>
+            </div>
+            <div class="lab-presets seg-group" role="group" aria-label="延迟预设" data-i18n-aria="s4.presetAria">
+              <button type="button" class="seg-btn" data-latency-preset="120" aria-pressed="false" data-i18n="s4.p1">游戏 120</button>
+              <button type="button" class="seg-btn" data-latency-preset="180" aria-pressed="false" data-i18n="s4.p2">观影 180</button>
+              <button type="button" class="seg-btn" data-latency-preset="240" aria-pressed="true" data-i18n="s4.p3">听歌 240</button>
+              <button type="button" class="seg-btn" data-latency-preset="300" aria-pressed="false" data-i18n="s4.p4">稳妥 300</button>
+            </div>
+            <div class="lab-slider-row">
+              <label class="sr-only" for="latencySlider" data-i18n="s4.sliderAria">调整目标延迟（模型演示范围 120 至 480 毫秒）</label>
+              <input id="latencySlider" type="range" min="120" max="480" step="5" value="240">
+              <div class="lab-slider-meta"><span>120 ms</span><span>480 ms</span></div>
+            </div>
+            <div class="algo-row">
+              <span class="algo-label" data-i18n="s4.algoLabel">平滑算法</span>
+              <div class="seg-group" role="group" aria-label="平滑算法" data-i18n-aria="s4.algoAria">
+                <button type="button" class="seg-btn" data-algo="wsola" aria-pressed="true">WSOLA</button>
+                <button type="button" class="seg-btn" data-algo="resample" aria-pressed="false" data-i18n="s4.algoResample">有界重采样</button>
+              </div>
+              <span class="algo-label"><span data-i18n="s4.estLabel">模型当前估算</span> <strong id="latencyEstVal">240</strong> ms</span>
+            </div>
+            <div class="latency-chart-wrap">
+              <svg class="latency-svg" viewBox="0 0 720 266" role="img" aria-label="估算有效延迟过渡曲线模型图" data-i18n-aria="s4.svgAria">
+                <rect x="52" y="108.8" width="652" height="112" class="chart-band"/>
+                <text x="62" y="102" class="chart-band-label" data-i18n="s4.bandLabel">示例会话平滑区间 120 至 320 ms</text>
+                <line x1="52" x2="704" y1="164.8" y2="164.8" class="chart-grid-line"/>
+                <line x1="52" x2="704" y1="108.8" y2="108.8" class="chart-grid-line"/>
+                <line x1="52" x2="704" y1="52.8" y2="52.8" class="chart-grid-line"/>
+                <text x="4" y="235" class="chart-axis-text">100</text>
+                <text x="4" y="168" class="chart-axis-text">200</text>
+                <text x="4" y="112" class="chart-axis-text">300</text>
+                <text x="4" y="56" class="chart-axis-text">400</text>
+                <path id="chartQueueArea" class="chart-queue-area" d=""/>
+                <line id="chartTargetLine" x1="52" x2="704" y1="153.6" y2="153.6" class="chart-target-line"/>
+                <path id="chartEffectiveLine" class="chart-effective-line" d=""/>
+                <rect id="reconfigBand" x="120" y="8" width="16" height="224" class="chart-gap-marker" opacity="0.18" visibility="hidden"/>
+                <text x="378" y="258" text-anchor="middle" class="chart-axis-text" data-i18n="s4.axisTime">时间（最近 8 秒模型窗口）</text>
+              </svg>
+            </div>
+            <div class="chart-legend" aria-hidden="true">
+              <span class="legend-item"><span class="legend-line legend-target"></span><span data-i18n="s4.legTarget">目标</span></span>
+              <span class="legend-item"><span class="legend-line legend-eff"></span><span data-i18n="s4.legEff">模型估算有效延迟</span></span>
+              <span class="legend-item"><span class="legend-swatch"></span><span data-i18n="s4.legBand">示例平滑区间</span></span>
+            </div>
+            <div class="lab-status-bar">
+              <span id="latencyStatusPill" class="status-pill status-pill-ok" aria-live="polite" data-i18n="s4.stateStable">稳定播放</span>
+              <span class="note-text" id="latencyModeNote" data-i18n="s4.stableNote">当前在示例平滑区间内，队列深度稳定</span>
+            </div>
+            <p class="note-text lab-footnote" data-i18n="s4.disclaimer">这是用来解释原理的交互模型，曲线不是实测数据。真实平滑范围由当前会话和引擎能力决定。</p>
+          </div>
+          <ul class="fact-list">
+            <li>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
+              <span data-i18n-html="s4.f1">实时延迟页列出队列补偿、时钟漂移、欠载和重传，最近一次调整报告可以直接复制。</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
+              <span data-i18n-html="s4.f2">网络变差时自适应策略会按欠载和 RTT 抖动调整缓冲；全屏游戏进出有驻留和冷却时间。</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
+              <span data-i18n-html="s4.f3">音箱侧的网络保护缓冲和本地延迟补偿分开管理，切换音箱侧配置可能会短暂重连。</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>
+              <span data-i18n-html="s4.f4">可选的 Chrome / Edge 扩展按估算有效延迟给视频补延迟，硬件 DRM 视频无法处理。</span>
+            </li>
+          </ul>
+        </div>
+        <figure class="shot-figure latency-strip">
+          <div class="shot-frame">
+            <picture><source media="(max-width: 44rem)" srcset="assets/img/win-latency-mobile.webp" data-en-srcset="assets/img/en/win-latency-mobile.webp"><img src="assets/img/win-latency-card.webp" data-en-src="assets/img/en/win-latency-card.webp" width="1124" height="294" loading="lazy" decoding="async" alt="Windows 播放页真实目标延迟控制卡片，显示 0 至 2000 ms 目标范围与四种场景预设" data-i18n-alt="alt.winLatencyCard"></picture>
+          </div>
+          <figcaption class="figure-caption fact-line" data-i18n="s4.stripCaption">Windows 播放页的延迟滑块与四档预设</figcaption>
+        </figure>
+      </div>
+    </section>
+
+    <!-- Section 5: Cross-device handoff -->
+    <section class="section" id="handoff" aria-labelledby="s5Title" tabindex="-1">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="s5Title" data-i18n="s5.title">先接住，再放手</h2>
+          <p class="section-lead" data-i18n="s5.lead">手机和电脑可以把正在播的声音交给对方。接手方确认采到音、开始推流之后，原设备才退出。</p>
+        </div>
+        <div class="panel handoff-stage" data-ui>
+          <svg class="relay-svg" id="relaySvg" viewBox="0 0 760 290" role="img" aria-label="跨设备接力时序示意图" data-i18n-aria="s5.svgAria">
+            <path id="relayArcWin" d="M 228 75 C 370 75, 380 120, 532 128" class="relay-arc relay-arc-live"/>
+            <path id="relayArcAnd" d="M 228 221 C 370 221, 380 170, 532 160" class="relay-arc"/>
+            <path id="relayFlowWin" d="M 228 75 C 370 75, 380 120, 532 128" class="relay-arc-flow is-flowing" pathLength="1"/>
+            <path id="relayFlowAnd" d="M 228 221 C 370 221, 380 170, 532 160" class="relay-arc-flow" pathLength="1"/>
+
+            <rect id="relayWinBox" x="24" y="26" width="204" height="98" rx="14" class="relay-node relay-node-on"/>
+            <g id="iconWin" class="relay-icon" transform="translate(126, 50)"><path d="M -10 -7h20v13h-20z M -13 10h26" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></g>
+            <text id="relayWinLabel" x="126" y="86" text-anchor="middle" class="relay-label">Windows</text>
+            <text id="relayWinSub" x="126" y="108" text-anchor="middle" class="relay-sub">正在推流</text>
+
+            <rect id="relayAndBox" x="24" y="172" width="204" height="98" rx="14" class="relay-node"/>
+            <g id="iconAnd" class="relay-icon" transform="translate(126, 196)"><rect x="-7" y="-11" width="14" height="22" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.2"/></g>
+            <text id="relayAndLabel" x="126" y="230" text-anchor="middle" class="relay-label">Android</text>
+            <text id="relayAndSub" x="126" y="252" text-anchor="middle" class="relay-sub">准备接手</text>
+
+            <rect id="relaySinkBox" x="532" y="92" width="204" height="104" rx="14" class="relay-node relay-node-on"/>
+            <g id="iconSink" class="relay-icon" transform="translate(634, 116)"><circle cx="-10" cy="0" r="3.5" fill="currentColor"/><path d="M -2 -8a11 11 0 0 1 0 16 M 4 -13a20 20 0 0 1 0 26" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></g>
+            <text id="relaySinkLabel" x="634" y="148" text-anchor="middle" class="relay-label">HomePod</text>
+            <text id="relaySinkSub" x="634" y="172" text-anchor="middle" class="relay-sub" data-i18n="s5.speakerSub">单台或一组立体声对</text>
+          </svg>
+
+          <div class="handoff-controls">
+            <div class="handoff-steps-nav seg-group" role="group" aria-label="接力步骤" data-i18n-aria="s5.stepsAria">
+              <button type="button" class="seg-btn" data-handoff-step="0" aria-pressed="true" data-i18n="s5.step1">登记接力</button>
+              <button type="button" class="seg-btn" data-handoff-step="1" aria-pressed="false" data-i18n="s5.step2">采集启动</button>
+              <button type="button" class="seg-btn" data-handoff-step="2" aria-pressed="false" data-i18n="s5.step3">原端释放</button>
+            </div>
+            <div class="handoff-actions">
+              <button type="button" class="btn btn-primary" id="handoffPlay" data-i18n="s5.play">演示接力过程</button>
+              <button type="button" class="btn btn-secondary" id="handoffFail" data-i18n="s5.simFail">模拟接手失败</button>
+              <button type="button" class="btn-ghost" id="handoffReset" data-i18n="s5.reset">重置</button>
+            </div>
+          </div>
+          <div class="handoff-progress-track" aria-hidden="true"><div class="handoff-progress-bar" id="handoffProgress"></div></div>
+          <p class="handoff-status" id="handoffStatus" aria-live="polite">23:23:05 已登记接力：电脑仍在播放，手机先准备采集</p>
+          <p class="handoff-desc" id="handoffDesc">接力一旦登记，原设备不会立即松手；若接下来任何一步失败，音乐会留在原设备继续响。</p>
+        </div>
+        <div class="handoff-duo">
+          <figure class="shot-figure">
+            <div class="shot-frame">
+              <img src="assets/img/handoff-dialog-crop.webp" width="1264" height="1120" loading="lazy" decoding="async" alt="手机收到电脑接力请求时的真实确认弹窗，显示取消和授权并接力按钮" data-i18n-alt="alt.handoffDialog">
+            </div>
+            <figcaption class="figure-caption fact-line" data-i18n="s5.cap1">接力请求弹窗（截图局部）</figcaption>
+          </figure>
+          <figure class="shot-figure">
+            <div class="shot-frame">
+              <img src="assets/img/handoff-log-crop.webp" width="1224" height="1000" loading="lazy" decoding="async" alt="Android 运行记录真实截图，显示手机采集启动后才通知原设备释放播放的完整日志" data-i18n-alt="alt.handoffLog">
+            </div>
+            <figcaption class="figure-caption fact-line" data-i18n="s5.cap2">接力测试日志：采集先于释放</figcaption>
+          </figure>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 6: Web Hub -->
+    <section class="section" id="web-hub" aria-labelledby="s6Title" tabindex="-1">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="s6Title" data-i18n="s6.title">用浏览器管理播放与混音</h2>
+          <p class="section-lead" data-i18n="s6.lead">Web Hub 由 Windows 端托管。躺床上用手机调音箱音量，或者开会时从另一台电脑改混音都行。</p>
+        </div>
+        <div class="hub-viewer">
+          <div class="hub-toolbar">
+            <div class="seg-group" role="tablist" aria-label="Web Hub 真实界面视图" data-i18n-aria="s6.tabsAria">
+              <button type="button" class="seg-btn" role="tab" id="hubTab0" aria-controls="hubPanel0" aria-selected="true" data-hub-tab="0" data-i18n="s6.tab1">总览</button>
+              <button type="button" class="seg-btn" role="tab" id="hubTab1" aria-controls="hubPanel1" aria-selected="false" tabindex="-1" data-hub-tab="1" data-i18n="s6.tab2">混音器</button>
+              <button type="button" class="seg-btn" role="tab" id="hubTab2" aria-controls="hubPanel2" aria-selected="false" tabindex="-1" data-hub-tab="2" data-i18n="s6.tab3">桌面端设置</button>
+            </div>
+            <a class="hub-doc-link" href="https://github.com/aerheriusnovus-del/AirToss/blob/main/docs/web-hub.md" target="_blank" rel="noopener noreferrer" data-i18n="s6.docLink">Web Hub 技术文档</a>
+          </div>
+          <div class="hub-panels">
+            <div class="hub-panel" role="tabpanel" id="hubPanel0" aria-labelledby="hubTab0">
+              <figure class="shot-frame">
+                <picture><source media="(max-width: 44rem)" srcset="assets/img/webhub-mobile-overview.webp"><img src="assets/img/webhub-overview.webp" width="1440" height="980" loading="lazy" decoding="async" alt="Web Hub 总览页真实前端界面，显示 Windows 与 Android 发送端状态、在线数和音箱所有权" data-i18n-alt="alt.hubOverview"></picture>
+              </figure>
+            </div>
+            <div class="hub-panel" role="tabpanel" id="hubPanel1" aria-labelledby="hubTab1" hidden>
+              <figure class="shot-frame">
+                <picture><source media="(max-width: 44rem)" srcset="assets/img/webhub-mobile-mixer.webp"><img src="assets/img/webhub-mixer.webp" width="1440" height="980" loading="lazy" decoding="async" alt="Web Hub 混音器页真实前端界面，显示多个应用通道增益滑块和静音开关" data-i18n-alt="alt.hubMixer"></picture>
+              </figure>
+            </div>
+            <div class="hub-panel" role="tabpanel" id="hubPanel2" aria-labelledby="hubTab2" hidden>
+              <figure class="shot-frame">
+                <img src="assets/img/win-hub-settings.webp" width="1422" height="891" loading="lazy" decoding="async" alt="Windows 桌面端中枢页真实截图，显示局域网互联和网页中枢开关默认关闭" data-i18n-alt="alt.winHubSettings">
+              </figure>
+            </div>
+          </div>
+          <p class="hub-caption figure-caption" data-i18n="s6.caption">Web Hub 界面（演示快照数据）与桌面端设置</p>
+        </div>
+        <div class="hub-notes">
+          <div class="note-block">
+            <h3 data-i18n="s6.secTitle">端口与访问权限</h3>
+            <ul class="fact-list">
+              <li>
+                <span data-i18n-html="s6.s1">两种模式默认都关闭。本机模式只监听 127.0.0.1:47910 HTTP；局域网模式强制 TCP 47911 HTTPS 和证书，且要求网络类型为“专用网络”，不会退回明文。</span>
+              </li>
+              <li>
+                <span data-i18n-html="s6.s2">新浏览器要由电脑主机批准配对。配对码一次性有效，设备凭据可随时吊销，请求带 CSRF 校验并留有审计记录。</span>
+              </li>
+              <li>
+                <span data-i18n-html="s6.s3">浏览器只接收控制与状态信息，音频始终由发送端直接发给音箱，Rust 引擎也不直接暴露给网页。</span>
+              </li>
+            </ul>
+          </div>
+          <div class="note-block">
+            <h3 data-i18n="s6.engTitle">多标签页与并发控制</h3>
+            <ul class="fact-list">
+              <li>
+                <span data-i18n-html="s6.e1">状态通过 SSE 实时推送，断线按游标续传。两台浏览器同时改同一项设置时按版本号处理冲突，可手动申请强制接管。</span>
+              </li>
+              <li>
+                <span data-i18n-html="s6.e2">命令按幂等方式执行，同一发送端的任务排队处理，带租约和 fencing token，断开后立即释放占用。</span>
+              </li>
+              <li>
+                <span data-i18n-html="s6.e3">每个完成配对的浏览器都是管理员。当前版本暂未开放网页端延迟调节和 Android EQ 远程控制。</span>
+              </li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 7: Comparison -->
+    <section class="section" id="compare" aria-labelledby="s7Title" tabindex="-1">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="s7Title" data-i18n="s7.title">与同类工具对比</h2>
+          <p class="section-lead" data-i18n="s7.lead">如果你需要的是屏幕镜像或多房间组合，别的工具可能更合适。AirToss 专注的是把音频送到 HomePod，并把控制权交给你。</p>
+        </div>
+        <div class="table-scroll" tabindex="0" role="region" aria-label="与同类工具对比表" data-i18n-aria="s7.tableAria">
+          <table class="compare-table">
+            <thead>
+              <tr>
+                <th scope="col" data-i18n="s7.th0">对比项</th>
+                <th scope="col" class="col-airtoss">AirToss</th>
+                <th scope="col">TuneBlade</th>
+                <th scope="col">AirParrot 3</th>
+                <th scope="col">Airfoil for Windows</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <th scope="row" data-i18n="s7.r1h">授权与维护</th>
+                <td class="col-airtoss" data-i18n="s7.r1c1" data-th="AirToss">GPL-3.0 免费开源，持续维护</td>
+                <td data-i18n="s7.r1c2" data-th="TuneBlade">付费授权；免费版 10 分钟中断</td>
+                <td data-i18n="s7.r1c3" data-th="AirParrot 3">付费授权，含 7 天试用</td>
+                <td data-i18n="s7.r1c4" data-th="Airfoil">2019-12-23 停售</td>
+              </tr>
+              <tr>
+                <th scope="row" data-i18n="s7.r2h">协议与定位</th>
+                <td class="col-airtoss" data-i18n="s7.r2c1" data-th="AirToss">AirPlay 2 音频，单台或一组立体声</td>
+                <td data-i18n="s7.r2c2" data-th="TuneBlade">兼容 AirTunes / AirPlay 接收端</td>
+                <td data-i18n="s7.r2c3" data-th="AirParrot 3">屏幕镜像与媒体投送</td>
+                <td data-i18n="s7.r2c4" data-th="Airfoil">传统 AirPlay 音频工具</td>
+              </tr>
+              <tr>
+                <th scope="row" data-i18n="s7.r3h">发送端平台</th>
+                <td class="col-airtoss" data-i18n="s7.r3c1" data-th="AirToss">Windows 与 Android</td>
+                <td data-th="TuneBlade">Windows</td>
+                <td data-i18n="s7.r3c3" data-th="AirParrot 3">Windows 与 macOS</td>
+                <td data-i18n="s7.r3c4" data-th="Airfoil">Windows（已停更）</td>
+              </tr>
+              <tr>
+                <th scope="row" data-i18n="s7.r4h">逐应用与延迟</th>
+                <td class="col-airtoss" data-i18n="s7.r4c1" data-th="AirToss">进程级路由与 EQ；会话内平滑调延迟</td>
+                <td data-i18n="s7.r4c2" data-th="TuneBlade">系统级采集；切换预设延迟模式</td>
+                <td data-i18n="s7.r4c3" data-th="AirParrot 3">未列出</td>
+                <td data-i18n="s7.r4c4" data-th="Airfoil">未列出</td>
+              </tr>
+              <tr>
+                <th scope="row" data-i18n="s7.r5h">接力与网页中枢</th>
+                <td class="col-airtoss" data-i18n="s7.r5c1" data-th="AirToss">双端接力与 Web Hub（先开始后释放）</td>
+                <td data-i18n="s7.r5c2" data-th="TuneBlade">有 iOS 遥控应用</td>
+                <td data-i18n="s7.r5c3" data-th="AirParrot 3">未列出</td>
+                <td data-i18n="s7.r5c4" data-th="Airfoil">未列出</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="compare-sources">
+          <span data-i18n="s7.footnote">“未列出”指对方官方页面未提及该项能力或本次未核实。</span>
+          <a href="http://www.tuneblade.com/support/faqs.html" target="_blank" rel="noopener noreferrer" data-i18n="s7.srcTuneblade">TuneBlade 官方 FAQ</a>
+          <a href="https://rogueamoeba.com/airfoil/windows/" target="_blank" rel="noopener noreferrer" data-i18n="s7.srcAirfoil">Rogue Amoeba 停售公告</a>
+          <a href="https://www.airsquirrels.com/airparrot/" target="_blank" rel="noopener noreferrer" data-i18n="s7.srcAirparrot">AirParrot 官网</a>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- FAQ section -->
+    <section class="section faq-section section-tint" id="faq" tabindex="-1" aria-labelledby="faqTitle">
+      <div class="container">
+        <div class="section-head">
+          <h2 id="faqTitle" data-i18n="dl.faqTitle">常见问题</h2>
+        </div>
+        <div class="faq-block faq-list">
+
+          <details class="faq-item">
+            <summary data-i18n="faq.q1">支持哪些音箱？能多房间一起放吗？</summary>
+            <p data-i18n="faq.a1">面向一台 HomePod、HomePod mini，或一组立体声对。引擎目前最多连接两台音箱组成立体声，不支持三台及以上的多房间组合；其他 AirPlay 接收端不保证兼容。</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i18n="faq.q2">Android 能采集所有应用的声音吗？</summary>
+            <p data-i18n="faq.a2">看目标应用。系统捕获受 Android 版本和应用采集策略限制；Shizuku 内录需要 Shizuku 运行并授权，失败会回退系统捕获，两种都绕不过 DRM 保护。Android 的目标延迟在下次连接时生效，也不支持逐程序路由。</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i18n="faq.q3">从 v1.0.0 升级要注意什么？</summary>
+            <p data-i18n="faq.a3">首次启动会把配置迁移到 schema v3，并自动保存一份 .pre-migration.bak 备份。升级前建议退出托盘程序并记下自定义路由。Windows v2.0.0 与 Android v2.1.0 的版本号各自独立，搭配使用是正常现象。</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i18n="faq.q4">需要把端口映射到公网吗？</summary>
+            <p data-i18n="faq.a4">不要映射，所有功能都只在可信的家庭局域网里设计。设备互控通道（TCP 47892）本身是明文 HTTP 加 Bearer 认证，更不能放到公共网络里。</p>
+          </details>
+          <details class="faq-item">
+            <summary data-i18n="faq.q5">浏览器同步扩展怎么装？</summary>
+            <p data-i18n-html="faq.a5">在 Chrome 或 Edge 打开 <code>chrome://extensions</code>（或 <code>edge://extensions</code>），开启开发者模式，加载项目里的 <code>BrowserExtension/</code> 目录，再刷新视频页。只用 AirPlay 听歌不用装；它也不支持硬件 DRM 视频。</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
+    <!-- Section 8: Download + FAQ -->
+    <section class="section dark-zone" id="download" aria-labelledby="s8Title" tabindex="-1">
+      <div class="container">
+        <div class="download-hero">
+          <div>
+            <h2 class="download-title" id="s8Title" data-i18n-html="dl.title">下载 AirToss</h2>
+            <p class="section-lead download-lead" data-i18n="dl.lead">Windows v2.0.0 与 Android v2.1.0 正式版已上线。源码、构建脚本和第三方许可声明都在仓库里，GPL-3.0 可免费使用。</p>
+            <div class="download-actions">
+              <a class="btn btn-primary" href="https://github.com/aerheriusnovus-del/AirToss/releases/download/v2.0.0/AirToss-Setup-2.0.0-x64.exe" data-i18n="dl.btnSetup">下载 Windows 安装包</a>
+              <a class="btn btn-dark-outline" href="https://github.com/aerheriusnovus-del/AirToss/releases/download/v2.0.0/AirToss-Android-2.1.0-arm64.apk" data-i18n="dl.btnApkShort">Android APK</a>
+            </div>
+            <div class="download-links-row">
+              <a href="https://github.com/aerheriusnovus-del/AirToss/releases/download/v2.0.0/AirToss-Portable-2.0.0-x64.zip" data-i18n="dl.btnPortable">下载便携包 zip</a>
+              <a href="https://github.com/aerheriusnovus-del/AirToss/releases/tag/v2.0.0" target="_blank" rel="noopener noreferrer" data-i18n="dl.allReleases">全部 Release 资产</a>
+              <a href="https://github.com/aerheriusnovus-del/AirToss/releases/download/v2.0.0/SHA256SUMS.txt" target="_blank" rel="noopener noreferrer">SHA256SUMS.txt</a>
+              <a href="https://github.com/aerheriusnovus-del/AirToss/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" data-i18n="dl.changelog">更新日志</a>
+            </div>
+          </div>
+          <div>
+            <ul class="reqs-list">
+              <li><strong data-i18n="dl.reqWinTitle">Windows 桌面端 v2.0.0</strong><span data-i18n="dl.reqWinBody">Windows 10 2004（19041）及以上 / x64，WinUI 3 界面</span></li>
+              <li><strong data-i18n="dl.reqAndroidTitle">Android 发送端 v2.1.0</strong><span data-i18n="dl.reqAndroidBody">Android 10 及以上 / arm64-v8a，单个 APK 通用</span></li>
+              <li><strong data-i18n="dl.reqNetTitle">网络与音箱</strong><span data-i18n="dl.reqNetBody">同一局域网 IPv4 的 HomePod 或 HomePod mini（或一组立体声对）</span></li>
+            </ul>
+            <details class="hash-disclosure">
+              <summary data-i18n="dl.hashSummary">查看并复制 SHA-256 校验值</summary>
+              <div class="hash-list">
+                <div class="hash-row">
+                  <span class="hash-name">AirToss-Setup-2.0.0-x64.exe</span>
+                  <button type="button" class="copy-hash-btn" data-copy-hash="db60cbd6647086c8aa450f9792a57b1a31634916a8d7a23124e09a44c1d2e845" data-i18n="dl.copy">复制</button>
+                  <code class="hash-value">db60 cbd6 6470 86c8 aa45 0f97 92a5 7b1a 3163 4916 a8d7 a231 24e0 9a44 c1d2 e845</code>
+                </div>
+                <div class="hash-row">
+                  <span class="hash-name">AirToss-Portable-2.0.0-x64.zip</span>
+                  <button type="button" class="copy-hash-btn" data-copy-hash="e3528ff0e88f903c3435920f47180d0a69ab9d6c08216c1a3ad0d92b846a0424" data-i18n="dl.copy">复制</button>
+                  <code class="hash-value">e352 8ff0 e88f 903c 3435 920f 4718 0d0a 69ab 9d6c 0821 6c1a 3ad0 d92b 846a 0424</code>
+                </div>
+                <div class="hash-row">
+                  <span class="hash-name">AirToss-Android-2.1.0-arm64.apk</span>
+                  <button type="button" class="copy-hash-btn" data-copy-hash="f06990e3aa47846bceb9744a4c0c128b3fd5cbfd1c96b09c7ea23d50eb986ca3" data-i18n="dl.copy">复制</button>
+                  <code class="hash-value">f069 90e3 aa47 846b ceb9 744a 4c0c 128b 3fd5 cbfd 1c96 b09c 7ea2 3d50 eb98 6ca3</code>
+                </div>
+              </div>
+            </details>
+            <p class="dark-note" data-i18n="dl.signNote">Windows 安装包没有购买商业代码签名，首次运行可能出现 SmartScreen 提示；Android APK 为调试签名的测试包。请核对上方哈希，不要关闭系统安全设置。</p>
+          </div>
+        </div>
+
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer" aria-label="页脚">
+    <div class="container">
+      <div class="footer-grid">
+        <div class="footer-brand">
+          <a class="brand-link" href="#top">
+            <img src="assets/img/logo.png" width="32" height="32" loading="lazy" alt="">
+            <span translate="no">AirToss</span>
+          </a>
+          <p data-i18n="footer.tagline">开源 AirPlay 2 音频发送端，把电脑与手机的声音送到 HomePod。</p>
+        </div>
+        <div class="footer-col">
+          <h2 data-i18n="footer.col1">探索功能</h2>
+          <ul>
+            <li><a href="#cross-platform" data-i18n="nav.cross">跨平台</a></li>
+            <li><a href="#per-app" data-i18n="nav.mixer">逐应用</a></li>
+            <li><a href="#latency" data-i18n="nav.latency">实时延迟</a></li>
+            <li><a href="#handoff" data-i18n="nav.handoff">播放接力</a></li>
+            <li><a href="#web-hub">Web Hub</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h2 data-i18n="footer.col2">下载与版本</h2>
+          <ul>
+            <li><a href="https://github.com/aerheriusnovus-del/AirToss/releases" target="_blank" rel="noopener noreferrer">GitHub Releases</a></li>
+            <li><a href="https://github.com/aerheriusnovus-del/AirToss/blob/main/CHANGELOG.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.changelog">更新日志</a></li>
+            <li><a href="https://github.com/aerheriusnovus-del/AirToss/blob/main/docs/migration-2.0.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.migration">2.0 迁移指南</a></li>
+            <li><a href="https://github.com/aerheriusnovus-del/AirToss/releases/download/v2.0.0/SHA256SUMS.txt" target="_blank" rel="noopener noreferrer">SHA256SUMS.txt</a></li>
+          </ul>
+        </div>
+        <div class="footer-col">
+          <h2 data-i18n="footer.col3">源码与文档</h2>
+          <ul>
+            <li><a href="https://github.com/aerheriusnovus-del/AirToss" target="_blank" rel="noopener noreferrer" data-i18n="footer.repo">GitHub 仓库</a></li>
+            <li><a href="https://github.com/aerheriusnovus-del/AirToss/issues" target="_blank" rel="noopener noreferrer">Issues</a></li>
+            <li><a href="https://github.com/aerheriusnovus-del/AirToss/blob/main/docs/verification-2.0.md" target="_blank" rel="noopener noreferrer" data-i18n="footer.verify">验证范围说明</a></li>
+            <li><a href="https://github.com/aerheriusnovus-del/AirToss/blob/main/LICENSE" target="_blank" rel="noopener noreferrer" data-i18n="footer.licenseLink">GPL-3.0 许可证</a></li>
+          </ul>
+        </div>
+      </div>
+      <div class="footer-bottom">
+        <p data-i18n="footer.licenseNote">AirToss 以 GPL-3.0-or-later 分发，不提供或转授上游商业许可。上游衍生自 AirFlash（基线 v0.2.11，采用 GPL 选项）。</p>
+        <p data-i18n="footer.trademark">商标声明：AirPlay、HomePod、HomePod mini 是 Apple Inc. 的商标；Windows 是 Microsoft 的商标；Android 是 Google LLC 的商标。AirToss 是独立开源项目，与上述权利人无隶属或背书关系。</p>
+      </div>
+    </div>
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="assets/js/vendor/gsap.min.js" defer></script>
+  <script src="assets/js/vendor/ScrollTrigger.min.js" defer></script>
+  <script src="assets/js/i18n.js" defer></script>
+  <script src="assets/js/main.js" defer></script>
+</body>
+</html>
