@@ -16,6 +16,9 @@
     <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
     <Compile Include="../Shared/Protocol.cs" />
     <Compile Include="../Shared/Studio.cs" />
+    <EmbeddedResource Include="WebHub/index.html" LogicalName="AirToss.WebHub.index.html" />
+    <EmbeddedResource Include="WebHub/app.js" LogicalName="AirToss.WebHub.app.js" />
+    <EmbeddedResource Include="WebHub/styles.css" LogicalName="AirToss.WebHub.styles.css" />
     <Content Include="../Native/AirToss.Audio.dll" Link="AirToss.Audio.dll" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Content Include="../Engine/airtoss-engine.exe;../Assets/AirToss.ico;../Assets/AirToss.png;../Assets/TrayIdle.ico;../Assets/TrayActive.ico" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />
     <Content Include="../Licenses/*" Link="Licenses/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" ExcludeFromSingleFile="true" />

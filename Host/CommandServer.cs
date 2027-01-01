@@ -1,5 +1,6 @@
 using System.IO.Pipes;
 using System.Text.Json;
+using AirToss.Core;
 
 namespace AirToss;
 
@@ -9,11 +10,17 @@ internal sealed class CommandServer : IDisposable
     readonly Func<Command, Task<Reply>> handle;
     readonly Action exit;
     readonly SemaphoreSlim clients = new(12);
+    readonly object lanSync = new();
+    readonly Dictionary<Guid, (Task<Reply> Result, long StartedAt)> lanCommands = new();
+    readonly string pipeName;
+    const int MaxLanCommands = 128;
+    const int LanResultRetentionMs = 120_000;
 
-    public CommandServer(Func<Command, Task<Reply>> handle, Action exit)
+    public CommandServer(Func<Command, Task<Reply>> handle, Action exit, string? pipeName = null)
     {
         this.handle = handle;
         this.exit = exit;
+        this.pipeName = pipeName ?? Wire.Name;
         _ = RunAsync();
     }
 
@@ -34,7 +41,7 @@ internal sealed class CommandServer : IDisposable
             try
             {
                 pipe = new NamedPipeServerStream(
-                    Wire.Name,
+                    pipeName,
                     PipeDirection.InOut,
                     NamedPipeServerStream.MaxAllowedServerInstances,
                     PipeTransmissionMode.Byte,
@@ -68,7 +75,7 @@ internal sealed class CommandServer : IDisposable
                 }
 
                 timeout.CancelAfter(TimeSpan.FromSeconds(Wire.Budget(command.Action) + 2));
-                var result = await handle(command).WaitAsync(timeout.Token).ConfigureAwait(false);
+                var result = await HandleCommandAsync(command).WaitAsync(timeout.Token).ConfigureAwait(false);
                 try
                 {
                     await output.WriteLineAsync(JsonSerializer.Serialize(result).AsMemory(), timeout.Token).ConfigureAwait(false);
@@ -88,6 +95,42 @@ internal sealed class CommandServer : IDisposable
         finally
         {
             clients.Release();
+        }
+    }
+
+    Task<Reply> HandleCommandAsync(Command command)
+    {
+        if (command.Action == Wire.LanResultAction)
+        {
+            lock (lanSync)
+            {
+                if (!Guid.TryParseExact(command.RequestId, "N", out var id) || !lanCommands.TryGetValue(id, out var entry))
+                    return Task.FromResult(new Reply(LanStatus: LanCommandStatus.Unknown));
+                return entry.Result.IsCompleted
+                    ? entry.Result
+                    : Task.FromResult(new Reply(LanStatus: LanCommandStatus.Pending));
+            }
+        }
+
+        if (!Wire.IsLanAction(command.Action) || !Guid.TryParseExact(command.RequestId, "N", out var requestId))
+            return handle(command);
+
+        lock (lanSync)
+        {
+            long now = Environment.TickCount64;
+            foreach (var stale in lanCommands.Where(pair => pair.Value.Result.IsCompleted &&
+                now - pair.Value.StartedAt >= LanResultRetentionMs).Select(pair => pair.Key).ToArray())
+                lanCommands.Remove(stale);
+
+            if (lanCommands.ContainsKey(requestId))
+                return Task.FromResult(new Reply(L.Z("这次局域网操作已提交，请查询原操作结果。")));
+            if (lanCommands.Count >= MaxLanCommands)
+                return Task.FromResult(new Reply(L.Z("后台正在处理较多局域网操作，请稍后再试。")));
+
+            // This task belongs to the host. The original pipe may close while the operation is still running.
+            var result = handle(command);
+            lanCommands.Add(requestId, (result, now));
+            return result;
         }
     }
 

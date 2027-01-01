@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.Animation;
 using Microsoft.UI.Xaml.Shapes;
 using System.IO;
 using System.Text;
@@ -33,14 +34,19 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
     readonly PendingSaveCoalescer<Command> automationSaves;
     int? pendingVolume;
     long historyRevision = -1;
+    DateTime? nextChartExpiry;
     string? optionsKey, speakerKey;
+    string appliedUiLanguage = "system";
+    bool uiLanguageInitializing;
     int missedPolls;
-    const string ContactWarning = "暂时无法读取托盘状态，窗口将自动重试。";
+    static string ContactWarning => L.Z("暂时无法读取托盘状态，窗口将自动重试。");
     bool motionPaused;
     bool windowMinimized;
     bool? compactLayout;
     AppPage currentPage = AppPage.Playback;
     SettingsTab currentSettingsTab = SettingsTab.General;
+    Storyboard? settingsTabTransition;
+    Storyboard? navIndicatorTransition;
     bool navigating;
     DateTime lastTimelineEvent;
     WindowMotion? motion;
@@ -48,6 +54,8 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
 
     public MainWindow()
     {
+        L.SetLanguage("system");
+        L.LanguageChanged += OnLanguageChanged;
         generalSaves = new(SendSaveCommandAsync, OnSavesIdle);
         automationSaves = new(SendSaveCommandAsync, OnSavesIdle);
         var assets = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, ".."));
@@ -60,7 +68,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             return;
         }
 
-        Title = "AirToss";
+        Title = L.Z("AirToss 平滑延迟实验版");
         string mode = "system";
         try
         {
@@ -92,7 +100,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         splash.Children.Add(logo);
         Content = splash;
 
-        Closed += (_, _) => closed = true;
+        Closed += (_, _) => { closed = true; L.LanguageChanged -= OnLanguageChanged; };
         splash.Loaded += async (_, _) =>
         {
             await Task.Delay(160);
@@ -106,6 +114,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
     void LoadMainView(string assets)
     {
         InitializeComponent();
+        SyncUiLanguageCombo(appliedUiLanguage);
         VersionHeading.Text = $"AirToss v{UpdateChecker.CurrentAppVersion()}";
         ExtendsContentIntoTitleBar = true;
         SetTitleBar(TitleBarDragArea);
@@ -191,6 +200,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         Closed += (_, _) =>
         {
             closed = true;
+            L.LanguageChanged -= OnLanguageChanged;
             timer.Stop();
             latencyTimer.Stop();
             idleMinutesTimer.Stop();
@@ -231,6 +241,8 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             }
             await Refresh();
         };
+
+        RefreshLanguageUi();
     }
 
     void RestorePosition()
@@ -285,24 +297,64 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
 
     void SavePosition()
     {
-        string? temp = null;
         try
         {
             Directory.CreateDirectory(Path.GetDirectoryName(placement)!);
             int maximized = AppWindow.Presenter is OverlappedPresenter { State: OverlappedPresenterState.Maximized } ? 1 : 0;
-            temp = placement + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            File.WriteAllText(temp, JsonSerializer.Serialize(new[] { normal.X, normal.Y, normal.Width, normal.Height, maximized }));
-            File.Move(temp, placement, true);
+            AtomicFile.WriteAllText(placement, JsonSerializer.Serialize(new[] { normal.X, normal.Y, normal.Width, normal.Height, maximized }));
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
         }
-        finally
+    }
+
+    async Task HandleCommandConflictAsync(Command cmd, Reply reply)
+    {
+        string choice = "refresh";
+        var dialog = new ContentDialog
         {
-            if (temp != null && File.Exists(temp))
-            {
-                try { File.Delete(temp); } catch (IOException) { }
-            }
+            Title = L.Z("控制状态已被其他客户端更新"),
+            XamlRoot = Root.XamlRoot,
+            RequestedTheme = Root.RequestedTheme,
+            CloseButtonText = L.Z("取消")
+        };
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
+        var panel = new StackPanel { Spacing = 14, MinWidth = 380 };
+        panel.Children.Add(new TextBlock
+        {
+            Text = L.Z("{0}\n当前版本 {1}，可选择保留当前连接处理方式，或明确申请覆盖（接管）。", reply.Error, reply.CurrentRevision?.ToString() ?? "—"),
+            TextWrapping = TextWrapping.Wrap
+        });
+        var bRefresh = new Button { Content = L.Z("刷新状态"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        var bRetry = new Button { Content = L.Z("重试"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        var bTakeover = new Button { Content = L.Z("申请接管"), HorizontalAlignment = HorizontalAlignment.Stretch };
+        bRefresh.Click += (_, _) => { choice = "refresh"; dialog.Hide(); };
+        bRetry.Click += (_, _) => { choice = "retry"; dialog.Hide(); };
+        bTakeover.Click += (_, _) => { choice = "takeover"; dialog.Hide(); };
+        buttons.Children.Add(bRefresh);
+        buttons.Children.Add(bRetry);
+        buttons.Children.Add(bTakeover);
+        panel.Children.Add(buttons);
+        dialog.Content = panel;
+        await dialog.ShowAsync();
+
+        var fresh = await Wire.Send(new Command("state", Value: 0));
+        long? freshRev = fresh.State?.ControlRevision;
+        if (choice == "refresh")
+        {
+            await Refresh();
+        }
+        else if (choice == "retry")
+        {
+            var retryCmd = cmd with { ExpectedRevision = freshRev };
+            await Act(retryCmd, true);
+        }
+        else if (choice == "takeover")
+        {
+            var takeoverCmd = cmd.Action == "connect"
+                ? cmd with { Value = 1, RequestId = Guid.NewGuid().ToString("N"), ExpectedRevision = freshRev }
+                : cmd with { RequestId = Guid.NewGuid().ToString("N"), ExpectedRevision = freshRev };
+            await Act(takeoverCmd, true);
         }
     }
 
@@ -315,10 +367,20 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         refreshing = true;
         try
         {
-            bool history = currentPage == AppPage.Logs;
-            var reply = await Wire.Send(new Command("state", Value: history ? 1 : 0));
+            bool history = currentPage is AppPage.Logs or AppPage.LiveDelay;
+            var reply = await Wire.Send(new Command("state", Value: currentPage == AppPage.Hub ? 2 : history ? 1 : 0));
             if (!closed && !motionPaused && !windowMinimized && reply.State is { } state)
             {
+                if (state.UiLanguage is "system" or "zh" or "en")
+                {
+                    if (!string.Equals(state.UiLanguage, appliedUiLanguage, StringComparison.Ordinal))
+                    {
+                        appliedUiLanguage = state.UiLanguage;
+                        L.SetLanguage(state.UiLanguage);
+                    }
+                    SyncUiLanguageCombo(state.UiLanguage);
+                }
+                if (currentPage == AppPage.Logs && !history) return;
                 if (recentHead != state.Events.FirstOrDefault())
                 {
                     recentHead = state.Events.FirstOrDefault();
@@ -330,9 +392,19 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
                 }
                 missedPolls = 0;
                 ClearWarning(ContactWarning);
-                if (panel?.Revision != state.Revision || (currentPage == AppPage.Logs && historyRevision != state.Revision))
+                if (panel?.Revision != state.Revision || (currentPage == AppPage.Logs && historyRevision != state.Revision) ||
+                    (currentPage == AppPage.Hub && panel?.LanControl is null && state.LanControl is not null))
                 {
                     Render(state);
+                }
+                else if (currentPage == AppPage.Hub && state.LanControl?.Enabled == true &&
+                    !refreshingLan && DateTime.UtcNow >= nextLanRefresh)
+                {
+                    _ = RefreshLanPeersAsync(background: true);
+                }
+                else if (currentPage == AppPage.Logs && nextChartExpiry is { } expiry && DateTime.Now >= expiry)
+                {
+                    DrawChart();
                 }
             }
         }
@@ -347,7 +419,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         {
             if (!closed)
             {
-                ShowError(ex.Message);
+                ShowExceptionError("Refresh", ex, L.Z("刷新状态暂时中断，请稍后重试。"));
             }
         }
         finally
@@ -363,7 +435,8 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             var reply = await Wire.Send(cmd);
             if (reply.Error != null)
             {
-                ShowError(reply.Error);
+                if (reply.Conflict) await HandleCommandConflictAsync(cmd, reply);
+                else ShowError(reply.Error);
                 return false;
             }
             if (refresh)
@@ -376,7 +449,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         {
             if (!closed)
             {
-                ShowError("托盘未能及时确认操作，请刷新查看当前设置。");
+                ShowError(L.Z("托盘未能及时确认操作，请刷新查看当前设置。"));
             }
             return false;
         }
@@ -384,7 +457,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         {
             if (!closed)
             {
-                ShowError(e.Message);
+                ShowExceptionError("Act", e, L.Z("操作暂时未完成，请稍后重试。"));
             }
             return false;
         }
@@ -398,8 +471,30 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         }
     }
 
-    void ShowError(string message)
+    void ShowExceptionError(string origin, Exception error, string fallbackMessage)
     {
+        try
+        {
+            Directory.CreateDirectory(Wire.Profile);
+            string path = Path.Combine(Wire.Profile, "ui-errors.log");
+            var info = new FileInfo(path);
+            if (info.Exists && info.Length > 256 * 1024) File.Delete(path);
+            File.AppendAllText(path, $"{DateTime.Now:yyyy-MM-dd HH:mm:ss.fff} [{origin}] {error.GetType().FullName}: {error.Message}{Environment.NewLine}{error.StackTrace}{Environment.NewLine}{Environment.NewLine}");
+        }
+        catch
+        {
+        }
+        string text = error is OperationCanceledException
+            ? fallbackMessage
+            : string.IsNullOrWhiteSpace(error.Message) ? fallbackMessage : error.Message;
+        ShowError(text);
+    }
+
+    void ShowError(string message, InfoBarSeverity severity = InfoBarSeverity.Warning)
+    {
+        if (message is "The operation was canceled." or "A task was canceled.")
+            message = L.Z("操作已取消或响应超时，请稍后重试。");
+        ErrorBar.Severity = severity;
         ErrorBar.Message = message;
         ErrorBar.Visibility = Visibility.Visible;
         ErrorBar.IsOpen = true;
@@ -431,12 +526,12 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             RenderPortrait(state);
             if (state.Devices.Length == 0)
             {
-                DeviceNote.Text = "请确认音箱与电脑在同一局域网，或通过「管理」手动添加";
+                DeviceNote.Text = L.Z("请确认音箱与电脑在同一局域网，或通过「管理」手动添加");
                 DeviceNote.Visibility = Visibility.Visible;
             }
             else if (Selected is { IsStereo: true, Complete: false })
             {
-                DeviceNote.Text = $"立体声成员 {Selected.Members?.Length ?? 0}/2 在线，需全部在线后连接";
+                DeviceNote.Text = L.Z("立体声成员 {0}/2 在线，需全部在线后连接", Selected.Members?.Length ?? 0);
                 DeviceNote.Visibility = Visibility.Visible;
             }
             else
@@ -445,7 +540,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             }
             if (Selected is { IsStereo: true, Complete: false } stereo)
             {
-                string memberText = stereo.Members is { Length: > 0 } ? string.Join(" / ", stereo.Members) : "暂无在线成员";
+                string memberText = stereo.Members is { Length: > 0 } ? string.Join(" / ", stereo.Members) : L.Z("暂无在线成员");
                 StereoMembersNote.Text = memberText;
                 StereoMembersNote.Visibility = Visibility.Visible;
             }
@@ -465,7 +560,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             var statusBrush = new SolidColorBrush(statusColor);
             Light.Fill = statusBrush;
             HeroLight.Fill = statusBrush;
-            ConnectButton.Content = state.Active ? "断开" : Selected != null ? "连接" : "添加音箱";
+            ConnectButton.Content = state.Active ? L.Z("断开") : Selected != null ? L.Z("连接") : L.Z("添加音箱");
             ConnectButton.IsEnabled = state.Active || Selected == null || Selected.Complete;
             if (Application.Current.Resources.TryGetValue("AccentButtonStyle", out var accentRes) && accentRes is Style accentStyle)
             {
@@ -492,30 +587,35 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             }
 
             MuteIcon.Glyph = state.Volume == 0 ? "\uE74F" : "\uE767";
-            string muteLabel = state.Volume == 0 ? "恢复音量" : "静音";
+            string muteLabel = state.Volume == 0 ? L.Z("恢复音量") : L.Z("静音");
             ToolTipService.SetToolTip(Mute, muteLabel);
             AutomationProperties.SetName(Mute, muteLabel);
             Mute.IsEnabled = state.CanMute;
             Mark.IsEnabled = LogMark.IsEnabled = state.Active;
+            CalibrateButton.IsEnabled = SettingsCalibrateButton.IsEnabled = state.CanCalibrateNow;
+            string calTip = state.CanCalibrateNow ? L.Z("在 Stable 稳定播放状态下校准音画同步") : L.Z("需处于 Stable 稳定播放状态（过渡或连接中不可校准）");
+            ToolTipService.SetToolTip(CalibrateButton, calTip);
+            ToolTipService.SetToolTip(SettingsCalibrateButton, calTip);
             SyncLatency();
-            VolumeSubhead.Text = state.Active ? "键盘音量键与系统混音台已同步" : "连接后同步 HomePod 音量与系统音量键";
+            RenderPhaseTwoOptions(state);
+            VolumeSubhead.Text = state.Active ? L.Z("键盘音量键与系统混音台已同步") : L.Z("连接后同步 HomePod 音量与系统音量键");
             var sample = state.Samples.LastOrDefault();
+            if (currentPage == AppPage.LiveDelay) DrawLiveDelay(state);
+            if (currentPage == AppPage.Hub) RenderLanControl(state);
             LiveLatencyValue.Text = !state.Active
-                ? "待机就绪"
-                : sample is { LocalMs: { } loc, NetworkMs: { } net }
-                    ? $"{loc:F1} / {net:F1} ms"
-                    : sample?.LocalMs is { } onlyLoc
-                        ? $"{onlyLoc:F1} ms"
-                        : "采集预热中";
+                ? L.Z("待机就绪")
+                : sample?.LocalMs != null || sample?.NetworkMs != null
+                    ? $"{sample?.LocalMs?.ToString("F1") ?? "—"} / {sample?.NetworkMs?.ToString("F1") ?? "—"} ms"
+                    : L.Z("采集预热中");
             LiveCalibrationValue.Text = state.CalibratedOffsetMs is int calOffset
-                ? $"已校准 {calOffset} ms"
-                : $"跟随 {state.Latency} ms";
+                ? L.Z("已校准 {0} ms", calOffset)
+                : L.Z("跟随 {0} ms", state.Latency);
             var rules = new List<string>();
-            if (state.Reconnect) rules.Add("自动重连");
-            if (state.AvoidBusy) rules.Add("避让");
-            if (state.AutoGameLatency) rules.Add("游戏低延迟");
-            if (state.IdleDisconnect) rules.Add("定时断开");
-            LiveRulesValue.Text = rules.Count > 0 ? string.Join(" · ", rules) : "手动控制";
+            if (state.Reconnect) rules.Add(L.Z("自动重连"));
+            if (state.AvoidBusy) rules.Add(L.Z("避让"));
+            if (state.AutoGameLatency) rules.Add(L.Z("游戏低延迟"));
+            if (state.IdleDisconnect) rules.Add(L.Z("定时断开"));
+            LiveRulesValue.Text = rules.Count > 0 ? string.Join(" · ", rules) : L.Z("手动控制");
 
             var optionState = $"{state.Hotkey}/{state.WindowHotkey}/{state.HotkeyReady}/{state.WindowHotkeyReady}/{state.Reconnect}/{state.Standby}/{state.Rate}/{state.HotkeyToast}/{state.AvoidBusy}/{state.AutoGameLatency}/{state.StartAtLogin}/{state.AutoConnect}/{state.IdleDisconnect}/{state.IdleDisconnectMinutes}/{state.IdleScheduleOnly}/{state.IdleStart}/{state.IdleEnd}/{state.CalibratedOffsetMs}";
             if (!generalSaves.IsBusy && !automationSaves.IsBusy && optionState != optionsKey)
@@ -536,19 +636,19 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
                 if (TimeSpan.TryParse(state.IdleEnd, out var endSpan)) IdleEndTime.Time = endSpan;
                 SyncIdleScheduleUi();
                 CalibrationStatus.Text = state.CalibratedOffsetMs is int cal
-                    ? $"已校准：{cal} ms（已向配套浏览器扩展同步，清除后跟随目标延迟）"
-                    : "未校准（浏览器扩展默认跟随目标延迟）";
+                    ? L.Z("已校准：{0} ms（已向配套浏览器扩展同步，清除后跟随目标延迟）", cal)
+                    : L.Z("未校准（浏览器扩展默认跟随目标延迟）");
                 Rate.SelectedIndex = state.Rate == "48000" ? 1 : 0;
                 if (!state.HotkeyReady)
                 {
-                    ShowError("连接快捷键已被其他应用占用，可在设置中更换。");
+                    ShowError(L.Z("连接快捷键已被其他应用占用，可在设置中更换。"));
                 }
             }
 
             if (currentPage == AppPage.Logs && historyRevision != state.Revision)
             {
                 historyRevision = state.Revision;
-                EventCountLabel.Text = state.Events.Length > 0 ? $"共 {state.Events.Length} 条" : "暂无记录";
+                EventCountLabel.Text = state.Events.Length > 0 ? L.Z("共 {0} 条", state.Events.Length) : L.Z("暂无记录");
                 if (state.Events.FirstOrDefault()?.Time is { } newest && newest != lastTimelineEvent)
                 {
                     Timeline.ItemsSource = state.Events
@@ -628,6 +728,67 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         }
     }
 
+    void UiLanguageComboChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (uiLanguageInitializing || closed) return;
+        if (UiLanguageCombo?.SelectedItem is not ComboBoxItem { Tag: string tag }) return;
+        if (tag is not ("system" or "zh" or "en")) return;
+        appliedUiLanguage = tag;
+        L.SetLanguage(tag);
+        _ = SendUiLanguageAsync(tag);
+    }
+
+    async Task SendUiLanguageAsync(string tag)
+    {
+        try
+        {
+            await Wire.Send(new Command("ui-language", Text: tag));
+        }
+        catch
+        {
+        }
+    }
+
+    void SyncUiLanguageCombo(string? tag)
+    {
+        if (UiLanguageCombo == null) return;
+        uiLanguageInitializing = true;
+        try
+        {
+            SelectComboTag(UiLanguageCombo, tag, "system");
+        }
+        finally
+        {
+            uiLanguageInitializing = false;
+        }
+    }
+
+    void OnLanguageChanged()
+    {
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (closed) return;
+            Title = L.Z("AirToss 平滑延迟实验版");
+            RefreshLanguageUi();
+        });
+    }
+
+    void RefreshLanguageUi()
+    {
+        if (closed || Root == null || PageTitle == null) return;
+        SyncUiLanguageCombo(appliedUiLanguage);
+        UiLocalizer.Apply(Content as DependencyObject);
+        PageTitle.Text = L.Z(PageNames[(int)currentPage]);
+        if (panel is { } state)
+        {
+            SyncIdleScheduleUi();
+            optionsKey = null;
+            if (currentPage == AppPage.Logs) historyRevision = -1;
+            ShowRecent(state);
+            Render(state);
+        }
+    }
+
     void GeneralOptionChanged(object sender, RoutedEventArgs e)
     {
         if (rendering || panel == null) return;
@@ -675,12 +836,12 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         var s = IdleStartTime.Time;
         var e = IdleEndTime.Time;
         IdleRangeHint.Text = !IdleScheduleOnly.IsOn
-            ? "全天候生效：连续静音超时即自动断开。"
+            ? L.Z("全天候生效：连续静音超时即自动断开。")
             : s == e
-                ? "开始与结束时间相同，相当于全天 24 小时生效。"
+                ? L.Z("开始与结束时间相同，相当于全天 24 小时生效。")
                 : s > e
-                    ? $"跨午夜生效：每天 {s:hh\\:mm} 至次日 {e:hh\\:mm}。"
-                    : $"每日 {s:hh\\:mm} 至 {e:hh\\:mm} 生效。";
+                    ? L.Z("跨午夜生效：每天 {0} 至次日 {1}。", s.ToString("hh\\:mm"), e.ToString("hh\\:mm"))
+                    : L.Z("每日 {0} 至 {1} 生效。", s.ToString("hh\\:mm"), e.ToString("hh\\:mm"));
     }
 
     Command BuildGeneralOptionsCommand()
@@ -741,7 +902,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             {
                 DispatcherQueue.TryEnqueue(() =>
                 {
-                    if (!closed) ShowError("托盘未能及时确认操作，请刷新查看当前设置。");
+                    if (!closed) ShowError(L.Z("托盘未能及时确认操作，请刷新查看当前设置。"));
                 });
             }
         }
@@ -751,7 +912,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             {
                 DispatcherQueue.TryEnqueue(() =>
                 {
-                    if (!closed) ShowError(e.Message);
+                    if (!closed) ShowExceptionError("SendSaveCommandAsync", e, L.Z("设置保存未完成，请稍后重试。"));
                 });
             }
         }
@@ -775,12 +936,12 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         var standalone = panel?.Devices.Where(d => !d.IsStereo).ToArray() ?? [];
         if (standalone.Length < 2)
         {
-            ShowError("当前局域网内不足两台独立音箱，请先确认两台音箱均在线或手动添加。");
+            ShowError(L.Z("当前局域网内不足两台独立音箱，请先确认两台音箱均在线或手动添加。"));
             return;
         }
-        var name = new TextBox { Header = "立体声对名称", PlaceholderText = "如：书桌立体声", Text = $"{standalone[0].Name} + {standalone[1].Name}" };
-        var primary = new ComboBox { Header = "主音箱（负责音量同步）", ItemsSource = standalone, DisplayMemberPath = "Name", HorizontalAlignment = HorizontalAlignment.Stretch, SelectedIndex = 0 };
-        var secondary = new ComboBox { Header = "副音箱", ItemsSource = standalone, DisplayMemberPath = "Name", HorizontalAlignment = HorizontalAlignment.Stretch, SelectedIndex = 1 };
+        var name = new TextBox { Header = L.Z("立体声对名称"), PlaceholderText = L.Z("如：书桌立体声"), Text = $"{standalone[0].Name} + {standalone[1].Name}" };
+        var primary = new ComboBox { Header = L.Z("主音箱（负责音量同步）"), ItemsSource = standalone, DisplayMemberPath = "Name", HorizontalAlignment = HorizontalAlignment.Stretch, SelectedIndex = 0 };
+        var secondary = new ComboBox { Header = L.Z("副音箱"), ItemsSource = standalone, DisplayMemberPath = "Name", HorizontalAlignment = HorizontalAlignment.Stretch, SelectedIndex = 1 };
         var stack = new StackPanel { Spacing = 8 };
         stack.Children.Add(name);
         stack.Children.Add(primary);
@@ -788,10 +949,10 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
 
         var dialog = new ContentDialog
         {
-            Title = "组合多台 HomePod 立体声对",
+            Title = L.Z("组合多台 HomePod 立体声对"),
             Content = stack,
-            PrimaryButtonText = "创建",
-            CloseButtonText = "取消",
+            PrimaryButtonText = L.Z("创建"),
+            CloseButtonText = L.Z("取消"),
             XamlRoot = Root.XamlRoot,
             RequestedTheme = Root.RequestedTheme
         };
@@ -799,7 +960,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         {
             if (primary.SelectedItem is not Device left || secondary.SelectedItem is not Device right || left.Id == right.Id)
             {
-                ShowError("请选择两台不同的独立音箱来组成立体声对。");
+                ShowError(L.Z("请选择两台不同的独立音箱来组成立体声对。"));
                 return;
             }
             var payload = new StereoPairPayload(name.Text.Trim(), left.Id, right.Id);
@@ -811,6 +972,11 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
     {
         try
         {
+            if (panel is { CanCalibrateNow: false })
+            {
+                ShowError(L.Z("音画校准需在 Stable 稳定播放状态下进行，请等待当前过渡完成后再试。"));
+                return;
+            }
             int targetMs = panel?.Latency ?? 240;
             int initialMs = panel?.CalibratedOffsetMs ?? targetMs;
             var outcome = await SyncCalibratorDialog.ShowAsync(
@@ -831,7 +997,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         }
         catch (Exception ex)
         {
-            ShowError(ex.Message);
+            ShowExceptionError("OpenCalibratorClick", ex, L.Z("音画校准窗口未能正常完成，请重试。"));
         }
     }
 
@@ -849,21 +1015,21 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
                 : null;
             if (target == null)
             {
-                ShowError("未找到 BrowserExtension 扩展目录，请重新构建完整发布包。");
+                ShowError(L.Z("未找到 BrowserExtension 扩展目录，请重新构建完整发布包。"));
                 return;
             }
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("explorer.exe", target) { UseShellExecute = true });
         }
         catch (Exception ex)
         {
-            ShowError(ex.Message);
+            ShowExceptionError("OpenExtensionFolderClick", ex, L.Z("无法打开浏览器扩展目录。"));
         }
     }
 
     async void CheckUpdateClick(object sender, RoutedEventArgs e)
     {
         CheckUpdateButton.IsEnabled = false;
-        UpdateStatusText.Text = "正在检查最新版本…";
+        UpdateStatusText.Text = L.Z("正在检查最新版本…");
         try
         {
             var result = await UpdateChecker.CheckLatestAsync(UpdateChecker.CurrentAppVersion());
@@ -874,10 +1040,10 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             {
                 var dialog = new ContentDialog
                 {
-                    Title = $"发现新版本 v{result.LatestVersion}",
-                    Content = $"当前版本：v{result.CurrentVersion}\n最新版本：v{result.LatestVersion}\n\n国内网络若打不开 GitHub，可启用代理后再下载。\n首次运行安装包或新版本时，若出现 Windows SmartScreen 提示「Windows 已保护你的电脑」，请点击「更多信息」→「仍要运行」。",
-                    PrimaryButtonText = "打开下载页",
-                    CloseButtonText = "暂不更新",
+                    Title = L.Z("发现新版本 v{0}", result.LatestVersion),
+                    Content = L.Z("当前版本：v{0}\n最新版本：v{1}\n\n国内网络若打不开 GitHub，可启用代理后再下载。\n首次运行安装包或新版本时，若出现 Windows SmartScreen 提示「Windows 已保护你的电脑」，请点击「更多信息」→「仍要运行」。", result.CurrentVersion, result.LatestVersion),
+                    PrimaryButtonText = L.Z("打开下载页"),
+                    CloseButtonText = L.Z("暂不更新"),
                     DefaultButton = ContentDialogButton.Primary,
                     XamlRoot = Root.XamlRoot,
                     RequestedTheme = Root.RequestedTheme
@@ -905,22 +1071,22 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             if (!Uri.TryCreate(url, UriKind.Absolute, out var uri) ||
                 !uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
             {
-                ShowError("仅允许打开安全的 HTTPS 链接。");
+                ShowError(L.Z("仅允许打开安全的 HTTPS 链接。"));
                 return;
             }
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
         }
         catch (Exception ex)
         {
-            ShowError(ex.Message);
+            ShowExceptionError("OpenExternalUrl", ex, L.Z("无法打开外部链接。"));
         }
     }
 
     async void AddSpeaker(object sender, RoutedEventArgs e)
     {
-        var name = new TextBox { Header = "显示名称", PlaceholderText = "HomePod mini" };
-        var ip = new TextBox { Header = "音箱的局域网 IPv4 地址" };
-        var port = new NumberBox { Header = "端口", Minimum = 1, Maximum = 65535, Value = 7000 };
+        var name = new TextBox { Header = L.Z("显示名称"), PlaceholderText = "HomePod mini" };
+        var ip = new TextBox { Header = L.Z("音箱的局域网 IPv4 地址") };
+        var port = new NumberBox { Header = L.Z("端口"), Minimum = 1, Maximum = 65535, Value = 7000 };
         var stack = new StackPanel { Spacing = 8 };
         stack.Children.Add(name);
         stack.Children.Add(ip);
@@ -928,10 +1094,10 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
 
         var dialog = new ContentDialog
         {
-            Title = "手动添加音箱",
+            Title = L.Z("手动添加音箱"),
             Content = stack,
-            PrimaryButtonText = "添加",
-            CloseButtonText = "取消",
+            PrimaryButtonText = L.Z("添加"),
+            CloseButtonText = L.Z("取消"),
             XamlRoot = Root.XamlRoot,
             RequestedTheme = Root.RequestedTheme
         };
@@ -947,13 +1113,13 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         pinDialog = true;
         try
         {
-            var pin = new TextBox { Header = "输入音箱提供的配对码", MaxLength = 16 };
+            var pin = new TextBox { Header = L.Z("输入音箱提供的配对码"), MaxLength = 16 };
             var dialog = new ContentDialog
             {
-                Title = "与 " + device + " 配对",
+                Title = L.Z("与 {0} 配对", device),
                 Content = pin,
-                PrimaryButtonText = "确认",
-                CloseButtonText = "取消",
+                PrimaryButtonText = L.Z("确认"),
+                CloseButtonText = L.Z("取消"),
                 XamlRoot = Root.XamlRoot,
                 RequestedTheme = Root.RequestedTheme
             };
@@ -962,7 +1128,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         }
         catch (Exception e)
         {
-            ShowError(e.Message);
+            ShowExceptionError("ShowPin", e, L.Z("配对窗口未能正常完成，请重试。"));
         }
         finally
         {
@@ -977,10 +1143,10 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         {
             var dialog = new ContentDialog
             {
-                Title = "音箱正在被其他设备使用",
-                Content = $"{name} 当前正在播放其他设备的音频，AirToss 已自动避让。是否接管播放？",
-                PrimaryButtonText = "接管播放",
-                CloseButtonText = "保持避让",
+                Title = L.Z("音箱正在被其他设备使用"),
+                Content = L.Z("{0} 当前正在播放其他设备的音频，AirToss 已自动避让。是否接管播放？", name),
+                PrimaryButtonText = L.Z("接管播放"),
+                CloseButtonText = L.Z("保持避让"),
                 XamlRoot = Root.XamlRoot,
                 RequestedTheme = Root.RequestedTheme
             };
@@ -997,7 +1163,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         }
         catch (Exception e)
         {
-            ShowError(e.Message);
+            ShowExceptionError("ShowBusyPrompt", e, L.Z("音箱占用提示窗口未能正常完成，请重试。"));
         }
         finally
         {
@@ -1011,7 +1177,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         navigating = true;
         try
         {
-            Navigation.SelectedIndex = page == AppPage.Settings ? -1 : (int)page;
+            Navigation.SelectedIndex = page == AppPage.Settings ? -1 : page switch { AppPage.LiveDelay => 3, AppPage.Hub => 4, _ => (int)page };
             SettingsNavigation.SelectedIndex = page == AppPage.Settings ? 0 : -1;
         }
         finally
@@ -1023,7 +1189,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
 
     async void Navigate(object sender, SelectionChangedEventArgs args)
     {
-        if (navigating || SettingsPage == null || Navigation.SelectedIndex is < 0 or > 2) return;
+        if (navigating || SettingsPage == null || Navigation.SelectedIndex is < 0 or > 4) return;
         navigating = true;
         try
         {
@@ -1033,7 +1199,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         {
             navigating = false;
         }
-        await SwitchPageAsync((AppPage)Navigation.SelectedIndex);
+        await SwitchPageAsync(Navigation.SelectedIndex switch { 3 => AppPage.LiveDelay, 4 => AppPage.Hub, _ => (AppPage)Navigation.SelectedIndex });
     }
 
     async void NavigateSettings(object sender, SelectionChangedEventArgs args)
@@ -1068,6 +1234,8 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
 
     async Task ApplySettingsTabAsync(SettingsTab tab)
     {
+        var previousTab = currentSettingsTab;
+        settingsTabTransition?.Stop();
         currentSettingsTab = tab;
         SettingsGeneralPanel.Visibility = tab == SettingsTab.General ? Visibility.Visible : Visibility.Collapsed;
         SettingsAudioPanel.Visibility = tab == SettingsTab.Audio ? Visibility.Visible : Visibility.Collapsed;
@@ -1077,6 +1245,22 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         TabAudio.IsChecked = tab == SettingsTab.Audio;
         TabAutomation.IsChecked = tab == SettingsTab.Automation;
         TabAppearance.IsChecked = tab == SettingsTab.Appearance;
+        if (previousTab != tab && Root.IsLoaded && uiSettings.AnimationsEnabled)
+        {
+            var target = tab switch
+            {
+                SettingsTab.Audio => SettingsAudioPanel,
+                SettingsTab.Automation => SettingsAutomationPanel,
+                SettingsTab.Appearance => AppearancePage,
+                _ => SettingsGeneralPanel
+            };
+            var fade = new DoubleAnimation { From = 0.35, To = 1, Duration = new Duration(TimeSpan.FromMilliseconds(220)) };
+            Storyboard.SetTarget(fade, target);
+            Storyboard.SetTargetProperty(fade, "Opacity");
+            settingsTabTransition = new Storyboard { FillBehavior = FillBehavior.Stop };
+            settingsTabTransition.Children.Add(fade);
+            settingsTabTransition.Begin();
+        }
         DetailScroll.ChangeView(null, 0, null, true);
         if (tab == SettingsTab.Audio)
         {
@@ -1088,10 +1272,12 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
     {
         var previous = currentPage;
         currentPage = page;
-        var pages = new FrameworkElement[] { PlaybackPage, RoutingPage, LogPage, SettingsPage };
+        QueueNavIndicator(previous != page);
+        var pages = new FrameworkElement[] { PlaybackPage, RoutingPage, LogPage, SettingsPage, LiveDelayPage, HubPage };
         int index = (int)page;
 
         PageEntrance.Stop();
+        DelayChartEntrance.Stop();
         for (int i = 0; i < pages.Length; i++)
         {
             pages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
@@ -1100,15 +1286,20 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         MixerToolbar.Visibility = page == AppPage.Mixer ? Visibility.Visible : Visibility.Collapsed;
         LogsToolbar.Visibility = page == AppPage.Logs ? Visibility.Visible : Visibility.Collapsed;
         RoutingBar.Visibility = page == AppPage.Mixer ? Visibility.Visible : Visibility.Collapsed;
-        PageTitle.Text = PageNames[index];
+        PageTitle.Text = L.Z(PageNames[index]);
         CrumbParent.Visibility = CrumbChevron.Visibility = page == AppPage.Playback ? Visibility.Collapsed : Visibility.Visible;
         DetailScroll.ChangeView(null, 0, null, true);
 
         if (Root.IsLoaded && previous != page && uiSettings.AnimationsEnabled)
         {
             PageEntrance.Begin();
+            if (page == AppPage.LiveDelay) DelayChartEntrance.Begin();
         }
-        if (page == AppPage.Settings)
+        if (page == AppPage.Hub)
+        {
+            await Refresh();
+        }
+        else if (page == AppPage.Settings)
         {
             await ApplySettingsTabAsync(settingsTab ?? currentSettingsTab);
         }
@@ -1129,6 +1320,8 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
                 await Refresh();
             }
         }
+
+        RefreshLanguageUi();
     }
 
     void WindowSizeChanged(object sender, SizeChangedEventArgs e)
@@ -1156,7 +1349,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             return;
         }
         compactLayout = compact;
-        foreach (var label in new[] { BrandName, Status, NavPlay, NavMixer, NavLogs, NavSettings })
+        foreach (var label in new[] { BrandName, Status, NavPlay, NavMixer, NavLogs, NavLiveDelay, NavHub, NavSettings })
         {
             label.Visibility = compact ? Visibility.Collapsed : Visibility.Visible;
         }
@@ -1164,7 +1357,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         BrandRow.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
         BrandRow.Margin = compact ? new Thickness(0, 4, 0, 4) : new Thickness(8, 4, 4, 4);
         BrandRow.Spacing = compact ? 0 : 12;
-        foreach (var item in new[] { NavItemPlay, NavItemMixer, NavItemLogs, NavItemSettings })
+        foreach (var item in new[] { NavItemPlay, NavItemMixer, NavItemLogs, NavItemLiveDelay, NavItemHub, NavItemSettings })
         {
             item.Width = compact ? 44 : double.NaN;
             item.Height = 38;
@@ -1172,7 +1365,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             item.HorizontalContentAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
             item.Padding = compact ? new Thickness(0) : new Thickness(12, 0, 12, 0);
         }
-        foreach (var row in new[] { NavRowPlay, NavRowMixer, NavRowLogs, NavRowSettings })
+        foreach (var row in new[] { NavRowPlay, NavRowMixer, NavRowLogs, NavRowLiveDelay, NavRowHub, NavRowSettings })
         {
             row.HorizontalAlignment = compact ? HorizontalAlignment.Center : HorizontalAlignment.Left;
             row.Spacing = compact ? 0 : 12;
@@ -1354,6 +1547,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         {
             return;
         }
+        UpdateDiagnosis(panel);
         Chart.Children.Clear();
         bool dark = Chart.ActualTheme == ElementTheme.Dark;
         double width = Math.Max(20, Chart.ActualWidth - 4);
@@ -1386,25 +1580,37 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
 
         string kpiLabel = kpiMode switch
         {
-            "latest" => "实时",
-            "avg" => "均值",
-            "jitter" => "抖动",
+            "latest" => L.Z("实时"),
+            "avg" => L.Z("均值"),
+            "jitter" => L.Z("抖动"),
             _ => "p95"
         };
-        StatLocalTitle.Text = $"采集到发送 {kpiLabel}";
-        StatNetworkTitle.Text = $"网络反馈 {kpiLabel}";
+        StatLocalTitle.Text = L.Z("采集到发送 {0}", kpiLabel);
+        StatNetworkTitle.Text = L.Z("网络反馈 {0}", kpiLabel);
 
-        var samples = panel.Samples.Where(x => x.Time >= DateTime.Now.AddMinutes(-windowMinutes)).ToArray();
+        var cutoff = DateTime.Now.AddMinutes(-windowMinutes);
+        var samples = panel.Samples.Where(x => x.Time > cutoff).ToArray();
+        nextChartExpiry = samples.Length > 0 ? samples[0].Time.AddMinutes(windowMinutes) : null;
+        long? windowUnderruns = null, windowExpired = null;
+        foreach (var sample in samples)
+        {
+            if (sample.NewUnderruns is long missed) windowUnderruns = (windowUnderruns ?? 0) + missed;
+            if (sample.NewExpired is long expired) windowExpired = (windowExpired ?? 0) + expired;
+        }
+        static string PacketCount(long? count) => count?.ToString() ?? "—";
+        StatDropValue.Text = $"{PacketCount(windowUnderruns)} / {PacketCount(windowExpired)}";
+        StatDropMeta.Text = L.Z("近 {0} 分钟采样增量", windowMinutes);
+        var counts = panel.ConnectionPacketCounts;
+        StatDropTotal.Text = L.Z("本次连接累计 {0} / {1}", PacketCount(counts?.Underruns), PacketCount(counts?.Expired));
         if (samples.Length == 0)
         {
-            StatLocalValue.Text = StatNetworkValue.Text = StatDropValue.Text = "—";
-            StatLocalMeta.Text = "本地音频调度耗时";
-            StatNetworkMeta.Text = "AirPlay 2 往返反馈";
-            StatDropMeta.Text = "异常丢帧与超时计数";
-            Legend.Text = $"播放后显示最近 {windowMinutes} 分钟采集与网络反馈趋势。";
+            StatLocalValue.Text = StatNetworkValue.Text = "—";
+            StatLocalMeta.Text = L.Z("本地音频调度耗时");
+            StatNetworkMeta.Text = L.Z("AirPlay 2 往返反馈");
+            Legend.Text = L.Z("播放后显示最近 {0} 分钟采集与网络反馈趋势。", windowMinutes);
             var emptyText = new TextBlock
             {
-                Text = "等待播放后绘制实时传输趋势",
+                Text = L.Z("等待播放后绘制实时传输趋势"),
                 FontSize = 12,
                 Foreground = axisInk
             };
@@ -1541,23 +1747,21 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         string F(double? v) => v is { } ms ? $"{ms:F1} ms" : "—";
         StatLocalValue.Text = localStats != null ? F(TelemetryStats.SelectHeadline(localStats, kpiMode)) : "—";
         StatLocalMeta.Text = localStats != null
-            ? $"低 {localStats.Min:F0} · 均 {localStats.Avg:F0} · 峰 {localStats.Max:F0} · 抖 {localStats.Jitter:F1}"
-            : "本地音频调度耗时";
+            ? L.Z("低 {0:F0} · 均 {1:F0} · 峰 {2:F0} · 抖 {3:F1}", localStats.Min, localStats.Avg, localStats.Max, localStats.Jitter)
+            : L.Z("本地音频调度耗时");
         StatNetworkValue.Text = netStats != null ? F(TelemetryStats.SelectHeadline(netStats, kpiMode)) : "—";
         StatNetworkMeta.Text = netStats != null
-            ? $"低 {netStats.Min:F0} · 均 {netStats.Avg:F0} · 峰 {netStats.Max:F0} · 抖 {netStats.Jitter:F1}"
-            : "AirPlay 2 往返反馈";
-        StatDropValue.Text = $"{latest.Underruns ?? 0} / {latest.Expired ?? 0}";
-        StatDropMeta.Text = $"近 {windowMinutes} 分钟 · {samples.Length} 个采样点";
+            ? L.Z("低 {0:F0} · 均 {1:F0} · 峰 {2:F0} · 抖 {3:F1}", netStats.Min, netStats.Avg, netStats.Max, netStats.Jitter)
+            : L.Z("AirPlay 2 往返反馈");
 
         string scaleLabel = scaleMode switch
         {
-            "log" => "对数",
-            "linear" => "线性",
-            _ => "智能"
+            "log" => L.Z("对数"),
+            "linear" => L.Z("线性"),
+            _ => L.Z("智能")
         };
-        string clippedNote = clippedCount > 0 ? $" · 含 {clippedCount} 个尖峰（最高 {activePeak:F0} ms）" : "";
-        Legend.Text = $"{start:HH:mm:ss}–{latest.Time:HH:mm:ss} · {scaleLabel} 0–{axisMax:F0} ms · {samples.Length} 点{clippedNote}";
+        string clippedNote = clippedCount > 0 ? L.Z(" · 含 {0} 个尖峰（最高 {1:F0} ms）", clippedCount, activePeak) : "";
+        Legend.Text = L.Z("{0:HH:mm:ss}–{1:HH:mm:ss} · {2} 0–{3:F0} ms · {4} 点{5}", start, latest.Time, scaleLabel, axisMax, samples.Length, clippedNote);
     }
 
     async void ExportClick(object sender, RoutedEventArgs e)
@@ -1570,7 +1774,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
                 return;
             }
             var picker = new FileSavePicker { SuggestedFileName = "AirToss-" + DateTime.Now.ToString("yyyyMMdd-HHmmss") };
-            picker.FileTypeChoices.Add("文本日志", new List<string> { ".txt" });
+            picker.FileTypeChoices.Add(L.Z("文本日志"), new List<string> { ".txt" });
             InitializeWithWindow.Initialize(picker, WindowNative.GetWindowHandle(this));
             if (await picker.PickSaveFileAsync() is not { } file)
             {
@@ -1579,19 +1783,19 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
 
             var lines = new List<string>
             {
-                "AirToss 运行记录",
-                $"目标延迟 {data.Latency} ms · 采样率 {data.Rate} Hz"
+                L.Z("AirToss 运行记录"),
+                L.Z("目标延迟 {0} ms · 采样率 {1} Hz", data.Latency, data.Rate)
             };
             lines.AddRange(data.Events.Reverse().Select(x => string.IsNullOrWhiteSpace(x.Details)
                 ? $"{x.Time:HH:mm:ss}  {x.Kind}  {x.Summary}"
                 : $"{x.Time:HH:mm:ss}  {x.Kind}  {x.Summary}  |  {x.Details}"));
-            lines.Add("时间 / 本地采集至发送 p95(ms) / 网络反馈(ms) / 采集欠载累计 / 补发过期累计");
+            lines.Add(L.Z("时间 / 本地采集至发送 p95(ms) / 网络反馈(ms) / 采集欠载累计 / 补发过期累计"));
             lines.AddRange(data.Samples.Select(x => $"{x.Time:HH:mm:ss}  {x.LocalMs:F1}  {x.NetworkMs:F1}  {x.Underruns}  {x.Expired}"));
             await File.WriteAllLinesAsync(file.Path, lines, Encoding.UTF8);
         }
         catch (Exception ex)
         {
-            ShowError(ex.Message);
+            ShowExceptionError("ExportClick", ex, L.Z("导出运行记录失败。"));
         }
     }
 }

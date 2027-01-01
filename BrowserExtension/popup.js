@@ -17,15 +17,29 @@ let currentTabId = null;
 let state = null;
 
 function send(message) {
-  return new Promise((resolve) => {
+  return new Promise((resolve, reject) => {
     chrome.runtime.sendMessage(message, (resp) => {
       if (chrome.runtime.lastError) {
-        resolve(null);
+        reject(new Error(chrome.runtime.lastError.message || "extension_runtime_error"));
+        return;
+      }
+      if (resp && resp.error) {
+        reject(new Error(String(resp.error)));
         return;
       }
       resolve(resp);
     });
   });
+}
+
+function reportError(err) {
+  const message = err && err.message ? err.message : String(err || "unknown_error");
+  try {
+    console.warn("AirToss popup:", message);
+  } catch {}
+  if (pageStatusLine) {
+    pageStatusLine.textContent = `操作未完成：${message}`;
+  }
 }
 
 function render(resp) {
@@ -49,7 +63,7 @@ function render(resp) {
     deviceLine.textContent = "未检测到本机 AirToss，可在下方手动设置延迟";
   }
 
-  effectiveDelay.textContent = `${delayMs} ms`;
+  effectiveDelay.textContent = Number.isFinite(delayMs) ? `${delayMs} ms` : "—";
   drmWarn.style.display = drmBlocked ? "block" : "none";
 
   const kindLabel = kind === "canvas" ? "B 站画布播放器" : "HTML5 视频";
@@ -71,7 +85,13 @@ function render(resp) {
   if (currentHost) {
     siteRow.style.display = "flex";
     siteLabel.textContent = `在 ${currentHost} 启用`;
-    siteToggle.checked = !prefs.disabledHosts?.[currentHost];
+    const disabledHosts = prefs.disabledHosts;
+    siteToggle.checked = !(
+      disabledHosts &&
+      typeof disabledHosts === "object" &&
+      Object.hasOwn(disabledHosts, currentHost) &&
+      disabledHosts[currentHost]
+    );
   }
 
   if (prefs.autoFollow) {
@@ -90,8 +110,12 @@ function render(resp) {
 }
 
 async function savePatch(patch) {
-  const resp = await send({ type: "update-prefs", prefs: patch, host: currentHost });
-  if (resp) render({ ...state, ...resp });
+  try {
+    const resp = await send({ type: "update-prefs", prefs: patch, host: currentHost });
+    if (resp) render({ ...state, ...resp });
+  } catch (err) {
+    reportError(err);
+  }
 }
 
 enabledToggle.addEventListener("change", () => savePatch({ enabled: enabledToggle.checked }));
@@ -99,9 +123,17 @@ autoFollowToggle.addEventListener("change", () => savePatch({ autoFollow: autoFo
 
 siteToggle.addEventListener("change", () => {
   if (!currentHost) return;
-  const nextHosts = { ...(state?.prefs?.disabledHosts || {}) };
-  if (siteToggle.checked) delete nextHosts[currentHost];
-  else nextHosts[currentHost] = true;
+  const nextHosts = Object.assign(Object.create(null), state?.prefs?.disabledHosts || {});
+  if (siteToggle.checked) {
+    delete nextHosts[currentHost];
+  } else {
+    Object.defineProperty(nextHosts, currentHost, {
+      value: true,
+      writable: true,
+      enumerable: true,
+      configurable: true
+    });
+  }
   savePatch({ disabledHosts: nextHosts });
 });
 
@@ -117,13 +149,21 @@ delaySlider.addEventListener("input", () => {
 });
 
 document.getElementById("minus10").addEventListener("click", async () => {
-  const resp = await send({ type: "nudge-offset", delta: -10, host: currentHost });
-  render({ ...state, ...resp });
+  try {
+    const resp = await send({ type: "nudge-offset", delta: -10, host: currentHost });
+    if (resp) render({ ...state, ...resp });
+  } catch (err) {
+    reportError(err);
+  }
 });
 
 document.getElementById("plus10").addEventListener("click", async () => {
-  const resp = await send({ type: "nudge-offset", delta: 10, host: currentHost });
-  render({ ...state, ...resp });
+  try {
+    const resp = await send({ type: "nudge-offset", delta: 10, host: currentHost });
+    if (resp) render({ ...state, ...resp });
+  } catch (err) {
+    reportError(err);
+  }
 });
 
 document.getElementById("resetOffset").addEventListener("click", () => {
@@ -132,14 +172,18 @@ document.getElementById("resetOffset").addEventListener("click", () => {
 });
 
 (async () => {
-  const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
-  const tab = tabs?.[0];
-  currentTabId = tab?.id ?? null;
   try {
-    currentHost = tab?.url && tab.url.startsWith("http") ? new URL(tab.url).hostname : "";
-  } catch {
-    currentHost = "";
+    const tabs = await chrome.tabs.query({ active: true, currentWindow: true });
+    const tab = tabs?.[0];
+    currentTabId = tab?.id ?? null;
+    try {
+      currentHost = tab?.url && tab.url.startsWith("http") ? new URL(tab.url).hostname : "";
+    } catch {
+      currentHost = "";
+    }
+    const resp = await send({ type: "get-state", host: currentHost, tabId: currentTabId });
+    render(resp);
+  } catch (err) {
+    reportError(err);
   }
-  const resp = await send({ type: "get-state", host: currentHost, tabId: currentTabId });
-  render(resp);
 })();

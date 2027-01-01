@@ -8,9 +8,10 @@ namespace AirToss.Services;
 // Windows DNS-SD callbacks are rooted statically; native context is an opaque token, never a GC pointer.
 public sealed class WindowsDiscovery : IDiscoveryService
 {
+    private static readonly string[] ServiceTypes = ["_airplay._tcp.local", "_raop._tcp.local"];
     private readonly object _sync = new();
     private readonly Dictionary<string, (ServiceRecord Record, DateTime Expires, DateTime ResolvedUtc)> _records = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, string> _instances = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, (string Type, DateTime Expires)> _instances = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTime> _lastAttemptUtc = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, (Operation Op, DateTime StartedUtc)> _pending = new(StringComparer.OrdinalIgnoreCase);
     private readonly List<Operation> _browsers = [];
@@ -60,7 +61,7 @@ public sealed class WindowsDiscovery : IDiscoveryService
         lock (_sync)
         {
             if (_disposed) return;
-            if (_networkKey == selected.Key && _browsers.Count > 0) return;
+            if (_networkKey == selected.Key && _browsers.Count == ServiceTypes.Length) return;
             _interfaceIndex = selected.Index;
             interfaceIndex = _interfaceIndex;
             _networkKey = selected.Key;
@@ -78,7 +79,7 @@ public sealed class WindowsDiscovery : IDiscoveryService
         lock (_sync)
         {
             if (_disposed || epoch != _epoch) return;
-            foreach (var type in new[] { "_airplay._tcp.local", "_raop._tcp.local" })
+            foreach (var type in ServiceTypes)
             {
                 var operation = new Operation(this, type, type, epoch, false);
                 _browsers.Add(operation);
@@ -90,21 +91,34 @@ public sealed class WindowsDiscovery : IDiscoveryService
             var status = operation.Start(interfaceIndex);
             if (status is not (0 or 9506))
             {
-                operation.Dispose();
-                Failed?.Invoke(L.Format("Receiver discovery failed: {0}. You can add a receiver manually.", new Win32Exception((int)status).Message));
+                BrowserFailed(operation, status);
             }
         }
         Publish();
     }
+
+    private void BrowserFailed(Operation operation, uint status)
+    {
+        // A callback can already be queued when a network change cancels the old browser.
+        lock (_sync)
+        {
+            if (!_browsers.Remove(operation)) return;
+        }
+        Failed?.Invoke(L.Format("Receiver discovery failed: {0}. You can add a receiver manually.", new Win32Exception((int)status).Message));
+    }
+
     private void Refresh()
     {
+        Restart();
         var now = DateTime.UtcNow;
         List<Operation>? timedOut = null;
         var toResolve = new List<(string Instance, string Type)>();
         bool changed = false;
+        long epoch;
         lock (_sync)
         {
             if (_disposed) return;
+            epoch = _epoch;
             foreach (var key in _pending.Where(p => DiscoveryPolicy.IsPendingExpired(p.Value.StartedUtc, now)).Select(p => p.Key).ToArray())
             {
                 if (_pending.Remove(key, out var entry))
@@ -115,9 +129,18 @@ public sealed class WindowsDiscovery : IDiscoveryService
             foreach (var key in _records.Where(p => p.Value.Expires <= now).Select(p => p.Key).ToArray())
             {
                 _records.Remove(key);
+                changed = true;
+            }
+            // A resolved endpoint and its PTR advertisement have independent lifetimes.
+            // Keep retrying a failed renewal while the service is still advertised.
+            foreach (var key in _instances.Where(p => p.Value.Expires <= now).Select(p => p.Key).ToArray())
+            {
                 _instances.Remove(key);
                 _lastAttemptUtc.Remove(key);
-                changed = true;
+                if (_pending.Remove(key, out var entry))
+                {
+                    (timedOut ??= []).Add(entry.Op);
+                }
             }
             foreach (var item in _instances)
             {
@@ -125,7 +148,7 @@ public sealed class WindowsDiscovery : IDiscoveryService
                 DateTime? lastAttempt = _lastAttemptUtc.TryGetValue(item.Key, out var attempt) ? attempt : null;
                 if (DiscoveryPolicy.ShouldResolveOnRefresh(_pending.ContainsKey(item.Key), expires, lastAttempt, now))
                 {
-                    toResolve.Add((item.Key, item.Value));
+                    toResolve.Add((item.Key, item.Value.Type));
                 }
             }
         }
@@ -134,7 +157,7 @@ public sealed class WindowsDiscovery : IDiscoveryService
             foreach (var op in timedOut) op.Dispose();
         }
         if (changed) Publish();
-        foreach (var item in toResolve) Resolve(item.Instance, item.Type);
+        foreach (var item in toResolve) Resolve(item.Instance, item.Type, epoch);
     }
     private void Browse(Operation operation, uint status, IntPtr records)
     {
@@ -143,7 +166,11 @@ public sealed class WindowsDiscovery : IDiscoveryService
         bool changed = false;
         try
         {
-            if (status != 0) return;
+            if (status != 0)
+            {
+                BrowserFailed(operation, status);
+                return;
+            }
             var now = DateTime.UtcNow;
             for (var item = records; item != IntPtr.Zero; item = Marshal.ReadIntPtr(item))
             {
@@ -154,7 +181,8 @@ public sealed class WindowsDiscovery : IDiscoveryService
                 lock (_sync)
                 {
                     if (_disposed || operation.Epoch != _epoch) return;
-                    if (Marshal.ReadInt32(item, 24) == 0)
+                    uint ttl = unchecked((uint)Marshal.ReadInt32(item, 24));
+                    if (ttl == 0)
                     {
                         if (_records.Remove(instance)) changed = true;
                         _instances.Remove(instance);
@@ -165,7 +193,7 @@ public sealed class WindowsDiscovery : IDiscoveryService
                         }
                         continue;
                     }
-                    _instances[instance] = operation.Type;
+                    _instances[instance] = (operation.Type, now.AddSeconds(ttl));
                     bool hasValidRecord = _records.TryGetValue(instance, out var existing) && existing.Expires > now;
                     DateTime? lastResolved = hasValidRecord ? existing.ResolvedUtc : null;
                     if (DiscoveryPolicy.ShouldResolveOnBrowse(_pending.ContainsKey(instance), hasValidRecord, lastResolved, now))
@@ -180,20 +208,20 @@ public sealed class WindowsDiscovery : IDiscoveryService
             }
             if (toResolve is not null)
             {
-                foreach (var instance in toResolve) Resolve(instance, operation.Type);
+                foreach (var instance in toResolve) Resolve(instance, operation.Type, operation.Epoch);
             }
             if (changed) Publish();
         }
         catch (Exception error) { Failed?.Invoke(L.Format("Receiver discovery: {0}", error.Message)); }
         finally { if (records != IntPtr.Zero) DnsRecordListFree(records, 1); }
     }
-    private void Resolve(string instance, string type)
+    private void Resolve(string instance, string type, long epoch)
     {
         Operation operation;
         uint interfaceIndex;
         lock (_sync)
         {
-            if (_disposed || _pending.ContainsKey(instance)) return;
+            if (_disposed || epoch != _epoch || !_instances.ContainsKey(instance) || _pending.ContainsKey(instance)) return;
             var now = DateTime.UtcNow;
             operation = new Operation(this, instance, type, _epoch, true);
             interfaceIndex = _interfaceIndex;
@@ -295,7 +323,7 @@ public sealed class WindowsDiscovery : IDiscoveryService
         private bool _inStart;
         private bool _startReturned;
         private bool _nativePending;
-        private bool _cancelIssued;
+        private bool _cancelInProgress;
         private bool _completed;
         private bool _disposed;
         private bool _freed;
@@ -349,9 +377,9 @@ public sealed class WindowsDiscovery : IDiscoveryService
                 if (status == 9506 && !_completed)
                 {
                     _nativePending = true;
-                    if (_disposed && !_cancelIssued)
+                    if (_disposed)
                     {
-                        _cancelIssued = true;
+                        _cancelInProgress = true;
                         _nativePending = false;
                         cancelNow = true;
                         cancelHandle = _cancel;
@@ -360,8 +388,7 @@ public sealed class WindowsDiscovery : IDiscoveryService
             }
             if (cancelNow)
             {
-                if (_resolve) DnsServiceResolveCancel(cancelHandle);
-                else DnsServiceBrowseCancel(cancelHandle);
+                Cancel(cancelHandle);
             }
             FinishIfReady();
             return status;
@@ -385,9 +412,9 @@ public sealed class WindowsDiscovery : IDiscoveryService
             {
                 if (_disposed) return;
                 _disposed = true;
-                if (_nativePending && !_completed && !_cancelIssued && !_inStart)
+                if (_nativePending && !_completed && !_inStart)
                 {
-                    _cancelIssued = true;
+                    _cancelInProgress = true;
                     _nativePending = false;
                     cancelNow = true;
                     cancelHandle = _cancel;
@@ -396,17 +423,29 @@ public sealed class WindowsDiscovery : IDiscoveryService
             All.TryRemove(Token, out _);
             if (cancelNow)
             {
+                Cancel(cancelHandle);
+            }
+            FinishIfReady();
+        }
+        private void Cancel(IntPtr cancelHandle)
+        {
+            try
+            {
                 if (_resolve) DnsServiceResolveCancel(cancelHandle);
                 else DnsServiceBrowseCancel(cancelHandle);
             }
-            FinishIfReady();
+            finally
+            {
+                lock (_opSync) { _cancelInProgress = false; }
+                FinishIfReady();
+            }
         }
         private void FinishIfReady()
         {
             IntPtr namePtr, cancelPtr;
             lock (_opSync)
             {
-                if (_freed || _inStart || (!_completed && !_disposed)) return;
+                if (_freed || _inStart || _cancelInProgress || (!_completed && !_disposed)) return;
                 if (!_startReturned && !_disposed) return;
                 _freed = true;
                 namePtr = _name;

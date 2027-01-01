@@ -70,7 +70,8 @@ public sealed record MemberTransportMetrics(
     long? EventMessages,
     double? ReceiverLatencyMs,
     bool? ReceiverLatencyEstimated,
-    MediaRetryMetrics? MediaRetry = null)
+    MediaRetryMetrics? MediaRetry = null,
+    long? FeedbackRttSeq = null)
 {
     public static MemberTransportMetrics Parse(JsonElement member)
     {
@@ -106,7 +107,8 @@ public sealed record MemberTransportMetrics(
                     retry.Integer("errors"),
                     retry.Integer("failed"),
                     media.Integer("media_retry_pending"))
-                : null);
+                : null,
+            health.Integer("feedback_rtt_seq"));
     }
 }
 
@@ -191,8 +193,8 @@ public sealed record EngineNotice(
             if (Describe(Message) is { } match)
             {
                 headline = match.Tag is { Length: > 0 } tag
-                    ? $"{match.Hint}（{tag}）"
-                    : $"{match.Hint}（{Message}）";
+                    ? L.Z("{0}（{1}）", match.Hint, tag)
+                    : L.Z("{0}（{1}）", match.Hint, Message);
                 if (code == "engine_error") code = "";
             }
             else

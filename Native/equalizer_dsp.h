@@ -40,8 +40,9 @@ class Equalizer {
         Peak current{},target{},step{};
         History history[2]{};
         bool active=false;
-        void tune(double hz,double db) {
-            const double w=6.283185307179586*hz/48000, a=std::pow(10.,db/40);
+        void tune(double sampleRate,double hz,double db) {
+            const double sr = (sampleRate > 1000.0 && sampleRate < 384000.0) ? sampleRate : 48000.0;
+            const double w=6.283185307179586*hz/sr, a=std::pow(10.,db/40);
             const double alpha=std::sin(w)/(2*1.41421356237), d=1+alpha/a;
             target={alpha*(a-1/a)/d,-2*std::cos(w)/d,(1-alpha/a)/d};
             if(!active) { current.a1=target.a1; current.a2=target.a2; }
@@ -66,13 +67,17 @@ class Equalizer {
     double pre=1,targetPre=1,preStep=0;
     int remaining=0;
     PeakLimiter limiter;
+    double sample_rate_=48000.0;
 public:
+    void set_sample_rate(double sr) {
+        if(sr>1000 && sr<384000) sample_rate_=sr;
+    }
     void set(const std::array<double,11>& gains) {
         if(last==gains)return;
         static constexpr double frequency[]={32,64,125,250,500,1000,2000,4000,8000,16000};
         targetPre=std::pow(10.,gains[0]/20);
         preStep=(targetPre-pre)/ramp;
-        for(int i=0;i<10;++i)bands[i].tune(frequency[i],gains[i+1]);
+        for(int i=0;i<10;++i)bands[i].tune(sample_rate_,frequency[i],gains[i+1]);
         last=gains;remaining=ramp;
     }
     Stereo process(double left,double right) {

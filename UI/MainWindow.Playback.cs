@@ -1,3 +1,4 @@
+using AirToss.Core;
 using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
@@ -11,20 +12,17 @@ namespace AirToss.UI;
 
 public sealed partial class MainWindow
 {
-    private enum AppPage { Playback, Mixer, Logs, Settings }
+    private enum AppPage { Playback, Mixer, Logs, Settings, LiveDelay, Hub }
     private enum SettingsTab { General, Audio, Automation, Appearance }
 
-    static readonly string[] PageNames = ["播放", "混音台", "运行记录", "设置"];
-    static readonly string[] PresetScenes = ["游戏", "观影", "听歌", "稳妥"];
+    static string[] PageNames => [L.Z("播放"), L.Z("混音台"), L.Z("运行记录"), L.Z("设置"), L.Z("实时延迟"), L.Z("中枢")];
+    static string[] PresetScenes => [L.Z("游戏"), L.Z("观影"), L.Z("听歌"), L.Z("稳妥")];
     static readonly string[] PresetGlyphs = ["\uE7FC", "\uE714", "\uE8D6", "\uE81C"];
     readonly DispatcherTimer latencyTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     (string? Id, int Value)? pendingLatency, sendingLatency;
     bool paintingLatency, draggingLatency;
     bool? stackedPlayback;
     bool? compactLatencyRow;
-    Uri? portraitUri;
-    int portraitSize;
-    int portraitRequestId;
     bool xamlScaleHooked;
     bool? largePlayback;
     Entry? recentHead;
@@ -54,7 +52,7 @@ public sealed partial class MainWindow
     {
         var latest = state.Events.FirstOrDefault();
         string text = latest == null
-            ? "等待连接记录"
+            ? L.Z("等待连接记录")
             : IsMaximized && latest == recentHead
                 ? expandedRecent
                 : ActivityLine(latest);
@@ -65,9 +63,6 @@ public sealed partial class MainWindow
     {
         if (ControlConsole == null || largePlayback == large) return;
         largePlayback = large;
-        double photoSize = stackedPlayback == true ? 64 : large ? 148 : 124;
-        PhotoArea.Width = PhotoArea.Height = photoSize;
-        if (portraitUri != null) _ = UpdateSpeakerPhotoAsync(portraitUri, photoSize);
         PlayingName.FontSize = stackedPlayback == true ? 20 : large ? 26 : 24;
         VolumeValue.FontSize = 13;
         SyncSliderWidths();
@@ -101,7 +96,7 @@ public sealed partial class MainWindow
                 HorizontalAlignment = HorizontalAlignment.Stretch
             };
             AutomationProperties.SetName(button, $"{value} ms");
-            ToolTipService.SetToolTip(button, $"{scene}模式（{value} ms）");
+            ToolTipService.SetToolTip(button, L.Z("{0}模式（{1} ms）", scene, value));
             button.Click += ChoosePreset;
             Grid.SetColumn(button, i);
             LatencyPresets.Children.Add(button);
@@ -162,10 +157,7 @@ public sealed partial class MainWindow
 
     void XamlRootScaleChanged(XamlRoot sender, XamlRootChangedEventArgs args)
     {
-        if (portraitUri != null)
-        {
-            _ = UpdateSpeakerPhotoAsync(portraitUri, PhotoArea.Width > 0 ? PhotoArea.Width : 124);
-        }
+        SyncSliderWidths();
     }
 
     void StyleLatencyInputBox()
@@ -234,35 +226,21 @@ public sealed partial class MainWindow
         var product = HomePodCatalog.Resolve(device?.Model);
         var saved = DisplayFinish(device);
         var finish = product.Colors.FirstOrDefault(x => x.Key == saved) ?? product.Colors.FirstOrDefault();
-        var uri = product.ImageUri(finish?.Key);
-        double photoSize = stackedPlayback == true ? 64 : largePlayback == true ? 148 : 124;
-        if (uri == null)
-        {
-            portraitUri = null;
-            portraitSize = 0;
-            portraitRequestId++;
-            SpeakerPhoto.Source = null;
-        }
-        else
-        {
-            _ = UpdateSpeakerPhotoAsync(uri, photoSize);
-        }
-        PhotoFallback.Visibility = uri == null ? Visibility.Visible : Visibility.Collapsed;
-        var name = device == null ? "选择音箱" : DisplayName(device);
+        var name = device == null ? L.Z("选择音箱") : DisplayName(device);
         PlayingName.Text = name;
         EditSpeaker.IsEnabled = EditSpeakerMenuItem.IsEnabled = device != null;
-        AutomationProperties.SetName(SpeakerPhoto, product.Name + " " + finish?.Name);
+        AutomationProperties.SetName(HeroIdentity, product.Name);
         if (device == null)
         {
-            OutputLabel.Text = "请先添加局域网音箱";
+            OutputLabel.Text = L.Z("请先添加局域网音箱");
         }
         else
         {
             OutputLabel.Text = string.Join(" · ", new[]
             {
-                device.Busy && !state.Active ? "正被其他设备占用" : state.Status,
+                device.Busy && !state.Active ? L.Z("正被其他设备占用") : state.Status,
                 product.Name,
-                device.IsStereo ? "立体声对" : null,
+                device.IsStereo ? L.Z("立体声对") : null,
                 finish?.Name
             }.Where(s => !string.IsNullOrWhiteSpace(s)));
         }
@@ -272,22 +250,7 @@ public sealed partial class MainWindow
     void UpdateHeroSpecs(int latency)
     {
         string rateLabel = panel?.Rate == "48000" ? "48 kHz" : "44.1 kHz";
-        HeroSpecsLine.Text = $"AirPlay 2  ·  {rateLabel}  ·  目标延迟 {latency} ms";
-    }
-
-    async Task UpdateSpeakerPhotoAsync(Uri uri, double logicalSize)
-    {
-        double scale = Root.XamlRoot?.RasterizationScale ?? 1.0;
-        int targetPixels = Math.Max(48, (int)Math.Round(logicalSize * (scale > 0 ? scale : 1.0)));
-        if (uri == portraitUri && targetPixels == portraitSize && SpeakerPhoto.Source != null) return;
-        portraitUri = uri;
-        portraitSize = targetPixels;
-        int requestId = ++portraitRequestId;
-        var source = await SpeakerImageHelper.LoadAsync(uri, logicalSize, scale);
-        if (requestId == portraitRequestId && !closed)
-        {
-            SpeakerPhoto.Source = source;
-        }
+        HeroSpecsLine.Text = L.Z("AirPlay 2  ·  {0}  ·  目标延迟 {1} ms", rateLabel, latency);
     }
 
     async void EditPortrait(object sender, RoutedEventArgs e)
@@ -302,7 +265,7 @@ public sealed partial class MainWindow
         }
         catch (Exception ex)
         {
-            ShowError(ex.Message);
+            ShowExceptionError("EditPortrait", ex, L.Z("音箱外观设置未能完成，请重试。"));
         }
     }
 
@@ -316,14 +279,11 @@ public sealed partial class MainWindow
         PlaybackPage.Spacing = stack ? 12 : 16;
         HeroBanner.Padding = stack ? new Thickness(16, 10, 16, 10) : new Thickness(24, 18, 24, 18);
         HeroGrid.RowSpacing = stack ? 8 : 10;
-        double photoSize = stack ? 64 : largePlayback == true ? 148 : 124;
-        PhotoArea.Width = PhotoArea.Height = photoSize;
-        if (portraitUri != null) _ = UpdateSpeakerPhotoAsync(portraitUri, photoSize);
         HeroSpecsLine.Visibility = stack ? Visibility.Collapsed : Visibility.Visible;
 
         Grid.SetRow(HeroActionBlock, stack ? 1 : 0);
-        Grid.SetColumn(HeroActionBlock, stack ? 0 : 2);
-        Grid.SetColumnSpan(HeroActionBlock, stack ? 3 : 1);
+        Grid.SetColumn(HeroActionBlock, stack ? 0 : 1);
+        Grid.SetColumnSpan(HeroActionBlock, stack ? 2 : 1);
         HeroActionBlock.Orientation = stack ? Orientation.Horizontal : Orientation.Vertical;
         HeroActionBlock.HorizontalAlignment = stack ? HorizontalAlignment.Left : HorizontalAlignment.Right;
         ConnectButton.MinWidth = stack ? 128 : 136;
@@ -350,9 +310,9 @@ public sealed partial class MainWindow
 
     void SyncSliderWidths()
     {
-        double sliderWidth = stackedPlayback == true ? 148 : largePlayback == true ? 260 : 220;
-        Volume.Width = sliderWidth;
-        LatencySlider.Width = compactLatencyRow == true ? double.NaN : sliderWidth;
+        bool stacked = stackedPlayback == true;
+        VolumeControlColumn.Width = stacked ? GridLength.Auto : new GridLength(3, GridUnitType.Star);
+        Volume.Width = stacked ? 148 : double.NaN;
         LatencyNumber.Width = largePlayback == true ? 74 : 68;
     }
 
@@ -371,9 +331,7 @@ public sealed partial class MainWindow
         Grid.SetRow(LatencyInlineControls, narrow ? 1 : 0);
         Grid.SetColumn(LatencyInlineControls, narrow ? 0 : 1);
         Grid.SetColumnSpan(LatencyInlineControls, narrow ? 2 : 1);
-        LatencyInlineControls.HorizontalAlignment = narrow ? HorizontalAlignment.Stretch : HorizontalAlignment.Right;
-        LatencyInlineControls.ColumnDefinitions[2].Width = narrow ? new GridLength(1, GridUnitType.Star) : GridLength.Auto;
-        SyncSliderWidths();
+        LatencyControlColumn.Width = narrow ? GridLength.Auto : new GridLength(2, GridUnitType.Star);
     }
 
     string? LatencyId => Selected?.Id ?? panel?.Current ?? panel?.Last;
@@ -383,6 +341,36 @@ public sealed partial class MainWindow
     {
         var pending = pendingLatency ?? sendingLatency;
         SetLatencyControls(pending is { } edit && edit.Id == LatencyId ? edit.Value : CurrentLatency);
+        if (panel is { } state)
+        {
+            LatencySubhead.Text = state.Active
+                ? L.Z("当前平滑可调约 {0}–{1} ms · 目标最高 2000 ms", state.SmoothMinMs, state.SmoothMaxMs)
+                : L.Z("支持 0–2000 ms 目标，平滑范围随会话基座与引擎能力动态判定");
+            string status = !state.Active ? "" : state.LatencyState switch
+            {
+                "Prefilling" => L.Z("开流预缓冲中：达到目标延迟后才开始播放第一包"),
+                "Transitioning" => L.Z("正在从当前估算约 {0} ms 调整至目标 {1} ms", state.EstimatedEffectiveMs?.ToString("F0") ?? "—", state.Latency) +
+                    (state.LatencyProgress is { } p ? L.Z("（{0:F0}%）", Math.Clamp(p * 100, 0, 100)) : "") +
+                    (state.LatencyEtaMs is > 50 ? L.Z(" · 预计还需 {0:F1} 秒", state.LatencyEtaMs.Value / 1000.0) : ""),
+                "Reconfiguring" => L.Z("正在执行受控重配置（含淡出与预缓冲）"),
+                "Recovering" => L.Z("正在恢复队列异常，延迟目标保持中"),
+                _ when state.LatencyFailureReason is { Length: > 0 } fail => L.Z("延迟调整提示：{0}（音频流保持播放）", fail),
+                _ when state.LatencyReportStatus == "fallback_completed" =>
+                    L.Z("上次调整走了兼容性受控重配置（非无缝），当前估算约 {0} ms（目标 {1} ms）；同范围后续调整将恢复平滑", state.EstimatedEffectiveMs?.ToString("F0") ?? "—", state.Latency),
+                _ when state.AppliedExtraMs is { } applied && state.ReceiverBaseMs is { } receiverBase =>
+                    L.Z("音箱 {0:F0} + 队列附加 {1:F0} + 固定开销 {2:F0} ≈ 估算总延迟 {3} ms（目标 {4} ms）", receiverBase, applied, state.EstimatedEffectiveMs - receiverBase - applied, state.EstimatedEffectiveMs?.ToString("F0") ?? "—", state.Latency),
+                _ => ""
+            };
+            LatencyTransitionStatus.Text = status;
+            if (status.Length == 0 && state.AutoGameLatency && state.GameLatencyActive)
+                status = state.GameLatencyManualOverride ? L.Z("游戏低延迟场景进行中 · 手动延迟已覆盖自动改写") : L.Z("游戏低延迟场景进行中（自动滞回保护）");
+            LatencyTransitionStatus.Visibility = status.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        }
+        else
+        {
+            LatencyTransitionStatus.Text = "";
+            LatencyTransitionStatus.Visibility = Visibility.Collapsed;
+        }
     }
 
     void SetLatencyControls(int value)

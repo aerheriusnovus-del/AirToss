@@ -173,12 +173,20 @@ pub fn transient(conn: &mut Connection) -> Result<Zeroizing<Vec<u8>>> {
     Ok(key)
 }
 
-#[derive(serde::Serialize, serde::Deserialize, zeroize::Zeroize, zeroize::ZeroizeOnDrop)]
+#[derive(Clone, serde::Serialize, serde::Deserialize, zeroize::Zeroize, zeroize::ZeroizeOnDrop)]
 pub struct Credentials {
     pub accessory_id: Vec<u8>,
     pub accessory_public: [u8; 32],
     pub controller_id: Vec<u8>,
     pub controller_secret: [u8; 32],
+}
+impl std::fmt::Debug for Credentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Credentials")
+            .field("accessory_id_len", &self.accessory_id.len())
+            .field("controller_id_len", &self.controller_id.len())
+            .finish_non_exhaustive()
+    }
 }
 
 pub fn pair(conn: &mut Connection, pin: &str) -> Result<Credentials> {

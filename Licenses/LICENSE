@@ -1,25 +1,23 @@
 Copyright (C) 2026 AirFlash contributors
+Modifications Copyright (C) 2026 AirToss contributors
 
-AirFlash is dual-licensed. You may use, copy, modify, merge, publish,
-distribute, sublicense, and/or sell copies of this software under
-either of the following licenses:
+AirToss is a derivative work of AirFlash. For this distribution, AirToss is
+licensed and distributed under the GNU General Public License, version 3 or
+any later version (SPDX: GPL-3.0-or-later), in accordance with the GPLv3+
+option of upstream AirFlash's dual license.
 
-1. The GNU General Public License, version 3 or any later version
-   ("GPLv3+"). The full text of the license is in the file
-   LICENSE-GPLv3 of this repository.
+The full text of the GNU General Public License version 3 is in the
+LICENSE-GPLv3 file next to this file and in the `LICENSE` file at the root of
+this repository.
 
-2. The AirFlash Commercial License ("Commercial License"). The full
-   terms of the Commercial License are not published in this
-   repository. To request a copy of the current commercial license
-   terms, or to discuss a commercial license, contact:
-
-       https://github.com/Ding-Kyoma/AirFlash/issues
-
-Absent a signed Commercial License agreement, the GPLv3+ applies to
-your use of the software. A valid Commercial License agreement applies
-to its parties in place of the GPLv3+.
+Upstream AirFlash was dual-licensed under (1) GPLv3+ and (2) the AirFlash
+Commercial License, both offered solely by the upstream AirFlash copyright
+holders. Commercial licensing of upstream AirFlash code is separate and must
+be obtained directly from the upstream AirFlash copyright holders
+(https://github.com/Ding-Kyoma/AirFlash/issues). AirToss and its contributors
+do not sell, sublicense, or grant the AirFlash Commercial License.
 
 This program is distributed in the hope that it will be useful, but
 WITHOUT ANY WARRANTY; without even the implied warranty of
 MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the
-applicable license for details.
+GNU General Public License for more details.

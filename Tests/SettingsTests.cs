@@ -47,7 +47,7 @@ public sealed class SettingsTests
             settings.MasterVolume = 21; await store.SaveAsync(settings);
             var saved = new SettingsStore(path).Load();
             Assert.Equal(21, saved.MasterVolume); Assert.True(saved.Extra!["extra_option"].GetBoolean());
-            Assert.Equal(previous, File.ReadAllText(path + ".pre-wpf.bak"));
+            Assert.Equal(previous, File.ReadAllText(path + ".pre-migration.bak"));
             Assert.Empty(Directory.GetFiles(directory, "*.tmp"));
         }
         finally { Directory.Delete(directory, true); }
@@ -115,7 +115,7 @@ public sealed class SettingsTests
             Assert.Null(settings.ReadOptions("one").AutoConnect); Assert.True(settings.ReadOptions("two").AutoConnect);
             Assert.Equal("endpoint", settings.CaptureMode); Assert.Equal("Old device", settings.CaptureEndpoint); Assert.Equal(2000, settings.CustomBufferMs);
             Assert.Equal(old, File.ReadAllText(path)); store.Save(settings);
-            Assert.Equal(old, File.ReadAllText(path + ".pre-wpf.bak")); Assert.Equal(2, new SettingsStore(path).Load().SchemaVersion);
+            Assert.Equal(old, File.ReadAllText(path + ".pre-migration.bak")); Assert.Equal(3, new SettingsStore(path).Load().SchemaVersion);
             Assert.True(settings.Extra!["show_equalizer"].GetBoolean());
         }
         finally { Directory.Delete(directory, true); }
@@ -271,17 +271,18 @@ public sealed class SettingsTests
             var store = new SettingsStore(path);
             var fallback = store.Load();
             Assert.NotNull(store.LoadWarning);
-            Assert.Equal(2, fallback.SchemaVersion);
+            Assert.Equal(3, fallback.SchemaVersion);
 
             using (var exclusive = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
             {
                 var lockedStore = new SettingsStore(path);
                 var lockedFallback = lockedStore.Load();
                 Assert.NotNull(lockedStore.LoadWarning);
-                Assert.Equal(2, lockedFallback.SchemaVersion);
+                Assert.Equal(3, lockedFallback.SchemaVersion);
             }
         }
         finally { Directory.Delete(directory, true); }
     }
+
     private static string NewDirectory() { var path = Path.Combine(Path.GetTempPath(), "airplay-tests", Guid.NewGuid().ToString("N")); Directory.CreateDirectory(path); return path; }
 }

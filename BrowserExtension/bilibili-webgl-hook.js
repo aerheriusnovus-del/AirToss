@@ -2,15 +2,14 @@
   if (window.__airtossWebglHooked) return;
   window.__airtossWebglHooked = true;
 
-  const STORAGE_KEY = "__airtoss_sync_webgl_active";
   const STATE_EVENT = "airtoss-webgl-hook-state";
+  const LEGACY_STORAGE_KEY = "__airtoss_sync_webgl_active";
   const origGetContext = HTMLCanvasElement.prototype.getContext;
-  let hookActive = true;
+  let hookActive = false;
+  let lastGeneration = 0;
 
   try {
-    if (window.localStorage?.getItem(STORAGE_KEY) === "0") {
-      hookActive = false;
-    }
+    window.localStorage?.removeItem?.(LEGACY_STORAGE_KEY);
   } catch {}
 
   function patchedGetContext(type, attrs) {
@@ -24,7 +23,7 @@
   }
 
   function applyHookState(active) {
-    hookActive = Boolean(active);
+    hookActive = active === true;
     if (hookActive) {
       if (HTMLCanvasElement.prototype.getContext === origGetContext) {
         HTMLCanvasElement.prototype.getContext = patchedGetContext;
@@ -34,9 +33,17 @@
     }
   }
 
-  applyHookState(hookActive);
+  applyHookState(false);
 
   window.addEventListener(STATE_EVENT, (ev) => {
-    applyHookState(ev?.detail?.active);
+    const detail = ev && ev.detail ? ev.detail : {};
+    let generation = lastGeneration;
+    if (detail.generation !== undefined) {
+      if (typeof detail.generation !== "number" || !Number.isFinite(detail.generation)) return;
+      generation = detail.generation;
+      if (generation < lastGeneration) return;
+    }
+    lastGeneration = generation;
+    applyHookState(detail.active === true);
   });
 })();

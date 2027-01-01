@@ -1,4 +1,5 @@
 using System.Runtime.InteropServices;
+using AirToss.Core;
 namespace AirToss.UI;
 
 // The native caption owns hit testing and the modal move/size loop.
@@ -15,7 +16,7 @@ internal sealed class WindowMotion : IDisposable
     {
         this.hwnd=hwnd;this.pause=pause;this.moved=moved;this.openSettings=openSettings;
         callback=Receive;
-        if(!SetWindowSubclass(hwnd,callback,1,0)) throw new InvalidOperationException("无法监听窗口移动。");
+        if(!SetWindowSubclass(hwnd,callback,1,0)) throw new InvalidOperationException(L.Z("无法监听窗口移动。"));
     }
     nint Receive(nint window,uint msg,nuint w,nint l,nuint id,nuint data)
     {

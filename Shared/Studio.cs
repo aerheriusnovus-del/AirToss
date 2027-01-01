@@ -30,6 +30,7 @@ internal sealed class StudioSettings
     public string Cable { get; set; } = "";
     public string Speaker { get; set; } = "";
     public Dictionary<string, MixRule> Apps { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, string> ApplicationOutputs { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 }
 
 internal record StudioView(
@@ -39,7 +40,28 @@ internal record StudioView(
     string DefaultOutput,
     string Cable,
     string Speaker,
-    string? Auxiliary);
+    string? Auxiliary,
+    string? PreviousLocalOutput = null,
+    string? RouteWarning = null,
+    bool DirectSpeakerConflict = false);
+
+internal record QuickOutput(string Name, string Detail, Command Command)
+{
+    public string Label => Detail.Length == 0 ? Name : $"{Name} · {Detail}";
+
+    public static QuickOutput[] List(Panel panel, StudioView studio)
+    {
+        var entries = new List<QuickOutput>();
+        var local = studio.Outputs.Where(d => !d.Cable && !d.Auxiliary).ToArray();
+        if (local.FirstOrDefault(d => d.Id == studio.PreviousLocalOutput && d.Id != studio.DefaultOutput) is { } previous)
+            entries.Add(new("上一个本地输出", previous.Name, new("switch-local-output", previous.Id)));
+        entries.AddRange(panel.Devices.Where(d => d.Complete).Select(d => new QuickOutput(d.Name,
+            panel.Active && panel.Current == d.Id ? "当前 HomePod" : "HomePod", new("connect", d.Id))));
+        entries.AddRange(local.Select(d => new QuickOutput(d.Name,
+            !panel.Active && d.Id == studio.DefaultOutput ? "当前输出" : "", new("switch-local-output", d.Id))));
+        return entries.ToArray();
+    }
+}
 
 internal static class Chord
 {

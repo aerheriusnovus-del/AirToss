@@ -1,0 +1,92 @@
+name: Bug report / 问题反馈
+description: Report a bug in AirToss (Windows app, Rust engine, extension, or installer)
+title: "[Bug] "
+labels:
+  - bug
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting an issue. Do not paste pairing PINs, passwords, or access tokens into this public form.
+        请勿在公开 Issue 中粘贴配对 PIN、密码或令牌等敏感信息。
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened / 问题现象
+      description: Describe the expected behavior and what actually happened.
+      placeholder: Describe the bug clearly and concisely.
+    validations:
+      required: true
+  - type: textarea
+    id: repro-steps
+    attributes:
+      label: Reproduction steps / 复现步骤
+      description: Minimal steps to reproduce the problem.
+      placeholder: |
+        1. Start AirToss and connect to ...
+        2. Play audio / open browser video ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: input
+    id: airtoss-version
+    attributes:
+      label: AirToss version / AirToss 版本
+      description: Shown in installer filename or app UI (e.g. 1.0.0).
+      placeholder: "1.0.0"
+    validations:
+      required: true
+  - type: input
+    id: homepod
+    attributes:
+      label: HomePod model & HomePod OS version / HomePod 型号与系统版本
+      placeholder: e.g. HomePod mini, HomePod OS 26.x
+    validations:
+      required: true
+  - type: input
+    id: windows
+    attributes:
+      label: Windows version (winver output) / Windows 版本与构建号
+      placeholder: e.g. Windows 11 24H2 (OS build 26100.xxxx)
+    validations:
+      required: true
+  - type: dropdown
+    id: virtual-cable
+    attributes:
+      label: Virtual audio cable / 虚拟声卡类型
+      options:
+        - VB-CABLE
+        - VB-CABLE Hi-Fi / other cable
+        - None (direct loopback / no virtual cable)
+        - Other (describe below)
+    validations:
+      required: true
+  - type: dropdown
+    id: wifi-band
+    attributes:
+      label: Wi-Fi band / Wi-Fi 频段
+      options:
+        - 5 GHz
+        - 2.4 GHz
+        - Ethernet (wired PC to router)
+        - Mixed / unknown
+    validations:
+      required: true
+  - type: dropdown
+    id: tun-proxy
+    attributes:
+      label: TUN mode / proxy / VPN enabled? / 是否开启 TUN、代理或 VPN
+      options:
+        - No / 未开启
+        - Yes - system proxy only / 仅系统代理
+        - Yes - TUN mode enabled / TUN 模式开启
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs & diagnostics / 日志与诊断信息
+      description: Paste relevant logs or attach the diagnostic export. Remove pairing PINs, credentials, and tokens before posting.
+      render: text
+    validations:
+      required: false

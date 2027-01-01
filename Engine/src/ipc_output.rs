@@ -17,6 +17,32 @@ pub(crate) struct Sender {
     telemetry_pending: Arc<AtomicUsize>,
     dropped: Arc<AtomicU64>,
 }
+fn has_command_id(event: &Value) -> bool {
+    event.get("id").and_then(Value::as_str).is_some_and(|id| !id.is_empty())
+}
+
+/// Pure tag/lifecycle/status classification of coalescible media-loop ticks.
+pub(crate) fn is_droppable_kind(event: &Value) -> bool {
+    match event.get("event").and_then(Value::as_str) {
+        Some("latency_transition") => {
+            event.get("lifecycle").and_then(Value::as_str) == Some("Progress")
+        }
+        Some("device_volume") => {
+            matches!(event.get("status").and_then(Value::as_str), None | Some("pending"))
+        }
+        _ => false,
+    }
+}
+
+/// Events with a non-null, non-empty "id" are command responses (hello, error,
+/// pin_required, paired, streaming, negotiated, stopped, latency_accepted, etc.)
+/// and MUST be delivered reliably in FIFO order. Media-loop progress and
+/// intermediate pending volume ticks without a command id may be dropped
+/// when the queue is full instead of blocking the caller.
+pub(crate) fn is_droppable(event: &Value) -> bool {
+    !has_command_id(event) && is_droppable_kind(event)
+}
+
 impl Sender {
     pub fn send(&self, mut event: Value) {
         let telemetry = matches!(event.get("event").and_then(Value::as_str),
@@ -44,9 +70,13 @@ impl Sender {
                 self.telemetry_pending.fetch_sub(1, Ordering::Relaxed);
                 self.dropped.fetch_add(1, Ordering::Relaxed);
             }
+        } else if is_droppable(&event) {
+            // Coalescible progress/intermediate ticks never block the media thread.
+            if self.tx.try_send(Message::Event(event, false)).is_err() {
+                self.dropped.fetch_add(1, Ordering::Relaxed);
+            }
         } else {
-            // Preserve important events. A prolonged control-pipe outage can still
-            // exert backpressure; it is not hidden by unbounded buffering.
+            // Preserve command responses and lifecycle events in FIFO order.
             let _ = self.tx.send(Message::Event(event, false));
         }
     }
@@ -139,5 +169,62 @@ mod tests {
         let output = Output::start(Broken).unwrap();
         output.sender.send(json!({"event":"hello"}));
         drop(output);
+    }
+
+    #[test]
+    fn classifies_command_replies_reliable_and_ticks_droppable() {
+        for name in [
+            "hello", "error", "pin_required", "paired", "streaming", "negotiated",
+            "stopped", "latency_accepted", "experimental_delay_accepted",
+        ] {
+            let ev = json!({"event": name, "id": "req-1"});
+            assert!(!is_droppable(&ev), "{name} with id must be reliable");
+        }
+        assert!(!is_droppable(&json!({"event":"device_volume","status":"pending","id":"v1"})));
+        assert!(!is_droppable(&json!({"event":"latency_transition","lifecycle":"Progress","id":"r"})));
+        assert!(!is_droppable(&json!({"event":"device_volume","status":"confirmed"})));
+        assert!(!is_droppable(&json!({"event":"latency_transition","lifecycle":"Started"})));
+        assert!(!is_droppable(&json!({"event":"latency_transition","lifecycle":"Settled"})));
+        assert!(is_droppable(&json!({"event":"latency_transition","lifecycle":"Progress"})));
+        assert!(is_droppable(&json!({"event":"device_volume","status":"pending"})));
+        assert!(is_droppable_kind(&json!({"event":"device_volume","status":"pending"})));
+    }
+
+    #[test]
+    fn droppable_ticks_never_block_when_queue_is_full() {
+        let data = Arc::new(Mutex::new(Vec::new()));
+        let (ready, wait) = mpsc::channel();
+        let (release, gate) = mpsc::channel();
+        let writer = PausedWriter {
+            data: data.clone(),
+            ready: Some(ready),
+            release: gate,
+        };
+        let output = Output::start(writer).unwrap();
+        output.sender.send(json!({"event":"streaming","id":"cmd-start"}));
+        wait.recv_timeout(Duration::from_secs(3)).unwrap();
+        for i in 0..CAPACITY {
+            output.sender.send(json!({"event":"stopped","id":format!("cmd-{i}")}));
+        }
+
+        let start = std::time::Instant::now();
+        for _ in 0..10 {
+            output.sender.send(json!({"event":"latency_transition","lifecycle":"Progress"}));
+            output.sender.send(json!({"event":"device_volume","status":"pending","volume":55}));
+        }
+        let elapsed = start.elapsed();
+        assert!(elapsed < Duration::from_millis(200), "droppable send blocked for {elapsed:?}");
+        assert_eq!(output.sender.dropped.load(Ordering::Relaxed), 20);
+
+        release.send(()).unwrap();
+        drop(output);
+        let bytes = data.lock().unwrap().clone();
+        let text = std::str::from_utf8(&bytes).unwrap();
+        let lines: Vec<Value> = text.lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(lines.len(), CAPACITY + 1);
+        assert_eq!(lines[0]["event"], "streaming");
+        for l in &lines[1..] {
+            assert_eq!(l["event"], "stopped");
+        }
     }
 }

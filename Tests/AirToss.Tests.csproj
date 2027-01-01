@@ -14,6 +14,16 @@
     </PackageReference>
     <ProjectReference Include="../Core/AirToss.Core.csproj"/>
     <Compile Include="../Shared/UpdateChecker.cs"/>
+    <Compile Include="../Shared/Protocol.cs"/>
+    <Compile Include="../Shared/Studio.cs"/>
+    <Compile Include="../Host/CommandServer.cs"/>
     <Compile Include="../Host/BrowserBridge.cs"/>
+    <Compile Include="../Host/LanControlServer.cs"/>
+    <Compile Include="../Host/LanPeerManager.cs"/>
+    <Compile Include="../Host/WebHubServer.cs"/>
+    <Compile Include="../Host/WindowsSenderAdapter.cs"/>
+    <EmbeddedResource Include="../Host/WebHub/index.html" LogicalName="AirToss.WebHub.index.html" />
+    <EmbeddedResource Include="../Host/WebHub/app.js" LogicalName="AirToss.WebHub.app.js" />
+    <EmbeddedResource Include="../Host/WebHub/styles.css" LogicalName="AirToss.WebHub.styles.css" />
   </ItemGroup>
 </Project>

@@ -1,9 +1,11 @@
+pub mod audio_source;
 pub mod auth;
 pub mod clock;
 pub mod crypto;
 pub mod rtp;
 pub mod rtsp;
 pub mod session;
+pub mod latency;
 
 #[cfg(windows)]
 pub mod wasapi;

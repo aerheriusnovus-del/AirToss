@@ -5,6 +5,17 @@ namespace AirToss.Tests;
 
 public sealed class TelemetryStatsTests
 {
+    [Theory]
+    [InlineData(84L, 86L, 2L)]
+    [InlineData(84L, 84L, 0L)]
+    [InlineData(84L, 3L, null)]
+    [InlineData(null, 84L, null)]
+    [InlineData(84L, null, null)]
+    public void CounterIncreaseUsesComparableSamples(long? before, long? after, long? expected)
+    {
+        Assert.Equal(expected, TelemetryStats.CounterIncrease(before, after));
+    }
+
     [Fact]
     public void SummarizeHandlesEmptySingleAndUnsortedSeries()
     {

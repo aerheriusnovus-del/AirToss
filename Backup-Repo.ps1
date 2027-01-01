@@ -1,10 +1,29 @@
-﻿param(
+param(
     [string]$RepoRoot = $PSScriptRoot,
-    [string]$OriginPath = 'A:\AirToss.git',
-    [string]$BundlePath = 'H:\我的云端硬盘\AirToss-backup\AirToss.bundle'
+    [string]$OriginPath = $null,
+    [string]$BundlePath = $null
 )
 
 $ErrorActionPreference = 'Stop'
+
+$repoFull = (Resolve-Path -LiteralPath $RepoRoot).Path
+$localConfig = Join-Path $repoFull 'Backup-Repo.local.ps1'
+if (Test-Path -LiteralPath $localConfig) {
+    $cfg = & $localConfig
+    if ($cfg -is [hashtable] -or $cfg -is [System.Collections.IDictionary]) {
+        if (-not $PSBoundParameters.ContainsKey('OriginPath') -and $cfg['OriginPath']) {
+            $OriginPath = [string]$cfg['OriginPath']
+        }
+        if (-not $PSBoundParameters.ContainsKey('BundlePath') -and $cfg['BundlePath']) {
+            $BundlePath = [string]$cfg['BundlePath']
+        }
+    }
+}
+
+if ([string]::IsNullOrWhiteSpace($OriginPath)) {
+    $parentDir = Split-Path -Parent $repoFull
+    $OriginPath = Join-Path $parentDir 'AirToss.git'
+}
 
 $git = 'C:\Program Files\Git\cmd\git.exe'
 if (!(Test-Path -LiteralPath $git)) {
@@ -15,7 +34,7 @@ if (!(Test-Path -LiteralPath $git)) {
     $git = $cmd.Source
 }
 
-Push-Location -LiteralPath $RepoRoot
+Push-Location -LiteralPath $repoFull
 try {
     if (Test-Path -LiteralPath $OriginPath) {
         & $git push origin --all
@@ -26,9 +45,9 @@ try {
         Write-Warning "Bare remote not found at $OriginPath; skipping remote push."
     }
 
-    $bundleDir = Split-Path -Parent $BundlePath
-    if (Test-Path -LiteralPath 'H:\') {
-        if (!(Test-Path -LiteralPath $bundleDir)) {
+    if (![string]::IsNullOrWhiteSpace($BundlePath)) {
+        $bundleDir = Split-Path -Parent $BundlePath
+        if (![string]::IsNullOrWhiteSpace($bundleDir) -and !(Test-Path -LiteralPath $bundleDir)) {
             New-Item -ItemType Directory -Path $bundleDir -Force | Out-Null
         }
         $tmp = "$BundlePath.tmp"
@@ -42,7 +61,7 @@ try {
         Move-Item -LiteralPath $tmp -Destination $BundlePath -Force
         Write-Output "Synced Git backup -> Origin: $OriginPath | Bundle: $BundlePath"
     } else {
-        Write-Warning "Google Drive H:\ not mounted; skipped bundle export."
+        Write-Output "Synced Git backup -> Origin: $OriginPath (bundle export skipped; pass -BundlePath to enable)."
     }
 } finally {
     Pop-Location

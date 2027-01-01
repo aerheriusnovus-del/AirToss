@@ -1,16 +1,25 @@
 //! Versioned JSONL IPC interface for AirToss audio streaming. stdout is exclusively structured IPC.
+// Gate Windows-only binary code at module/item level: an inner `#![cfg(windows)]` would
+// strip `main` itself and trigger E0601 on non-Windows unless Cargo.toml gated the bin.
+#[cfg(windows)]
+mod ipc_output;
+
+#[cfg(windows)]
+mod imp {
+use super::ipc_output;
 use airtoss_engine::{
+    audio_source::LatencyMailbox,
+    latency::{LatencyProfile, MAX_EXTRA_MS},
     rtsp::Cancellation,
-    session::{StreamOptions, run_with_volume},
+    session::{StreamOptions, run_with_volume_shared},
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     io::{self, BufRead},
-    sync::OnceLock,
+    sync::{Arc, OnceLock},
     thread::{self, JoinHandle},
 };
-mod ipc_output;
 static OUTPUT: OnceLock<ipc_output::Sender> = OnceLock::new();
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -28,9 +37,17 @@ fn send(id: &str, session: &str, mut event: Value) {
         event["host"] = Value::Null;
         event["channel"] = json!("ipc");
         event["retryable"] = json!(false);
+        event["command_error"] = json!(true);
     }
     event["version"] = json!(1);
     event["id"] = json!(id);
+    event["session_id"] = json!(session);
+    OUTPUT.get().expect("IPC writer initialized").send(event);
+}
+fn send_tick(session: &str, mut event: Value) {
+    // Media-loop progress/intermediate ticks are not command replies: omit `id` so the
+    // IPC writer classifies them as coalescible instead of must-deliver command responses.
+    event["version"] = json!(1);
     event["session_id"] = json!(session);
     OUTPUT.get().expect("IPC writer initialized").send(event);
 }
@@ -39,8 +56,19 @@ struct Running {
     cancel: Cancellation,
     worker: Option<JoinHandle<()>>,
     gain: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    fade_out: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    extra_delay_ms: std::sync::Arc<std::sync::atomic::AtomicU32>,
+    mailbox: Arc<LatencyMailbox>,
+    profile: std::sync::Mutex<String>,
     pending_pin: Option<std::sync::mpsc::Sender<String>>,
     volume: airtoss_engine::volume::Control,
+}
+fn command_error(id: &str, session: &str, code: &str, message: &str) {
+    send(
+        id,
+        session,
+        json!({"event":"error","code":code,"host":Value::Null,"channel":"ipc","retryable":false,"command_error":true,"message":message}),
+    );
 }
 impl Drop for Running {
     fn drop(&mut self) {
@@ -50,7 +78,7 @@ impl Drop for Running {
         }
     }
 }
-fn main() {
+pub(super) fn run() {
     let _output = ipc_output::Output::start(io::stdout()).expect("IPC writer");
     assert!(OUTPUT.set(_output.sender.clone()).is_ok());
     let mut running: Option<Running> = None;
@@ -113,7 +141,20 @@ fn main() {
             "hello" => send(
                 &request.id,
                 &request.session_id,
-                json!({"event":"hello","engine_version":env!("CARGO_PKG_VERSION"),"mode":"native","live_loopback":true,"commands":["hello","start","stop","set_gain","set_device_volume","pair","pair_pin"]}),
+                json!({
+                    "event":"hello",
+                    "engine_version":env!("CARGO_PKG_VERSION"),
+                    "mode":"native",
+                    "live_loopback":true,
+                    "commands":["hello","start","stop","set_gain","set_device_volume","pair","pair_pin","fade_out","experimental_delay","set_latency"],
+                    "latency_transition_version":2,
+                    "max_extra_ms":MAX_EXTRA_MS,
+                    "algorithms":["resample","time_stretch","silence"],
+                    "supports_preroll":true,
+                    "supports_progress":true,
+                    "supported_sample_rates":[44100,48000],
+                    "profiles":["quality","balanced","fast","resample"]
+                }),
             ),
             "start" => {
                 let options: StreamOptions = match serde_json::from_value(request.params) {
@@ -144,11 +185,27 @@ fn main() {
                 let gain =
                     std::sync::Arc::new(std::sync::atomic::AtomicU32::new(options.gain.to_bits()));
                 let worker_gain = gain.clone();
+                let fade_out = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+                let worker_fade_out = fade_out.clone();
+                let extra_delay_ms = std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0));
+                let worker_delay = extra_delay_ms.clone();
+                let initial_extra = options.initial_extra_ms;
+                extra_delay_ms.store(initial_extra, std::sync::atomic::Ordering::Release);
+                let initial_profile = options.latency_profile.clone();
+                let mailbox = Arc::new(LatencyMailbox::new(initial_extra, &initial_profile));
+                mailbox.post(initial_extra, &initial_profile, &request.id);
+                let worker_mailbox = mailbox.clone();
                 let volume = airtoss_engine::volume::Control::default();
                 let worker_volume = volume.clone();
                 let worker = thread::spawn(move || {
-                    let emit = |e| send(&request.id, &request.session_id, e);
-                    if let Err(error) = run_with_volume(options, worker_cancel, worker_gain, worker_volume, emit) {
+                    let emit = |e: Value| {
+                        if ipc_output::is_droppable_kind(&e) {
+                            send_tick(&request.session_id, e)
+                        } else {
+                            send(&request.id, &request.session_id, e)
+                        }
+                    };
+                    if let Err(error) = run_with_volume_shared(options, worker_cancel, worker_gain, worker_fade_out, worker_delay, worker_mailbox, worker_volume, emit) {
                         emit(airtoss_engine::transport::error_event(&error));
                     }
                 });
@@ -157,9 +214,41 @@ fn main() {
                     cancel,
                     worker: Some(worker),
                     gain,
+                    fade_out,
+                    extra_delay_ms,
+                    mailbox,
+                    profile: std::sync::Mutex::new(initial_profile),
                     pending_pin: None,
                     volume,
                 });
+            }
+            "experimental_delay" | "set_latency" => {
+                let is_new = request.command == "set_latency";
+                if let Some(r) = running.as_ref().filter(|r| r.id == request.session_id && r.pending_pin.is_none()) {
+                    let extra = request.params.get("extra_ms").or_else(|| request.params.get("target_extra_ms")).and_then(Value::as_u64);
+                    let profile_name = request.params.get("profile").and_then(Value::as_str).map(str::to_owned).unwrap_or_else(|| {
+                        r.profile.lock().unwrap_or_else(|p| p.into_inner()).clone()
+                    });
+                    let profile = LatencyProfile::parse(&profile_name);
+                    match (extra.filter(|ms| *ms <= u64::from(MAX_EXTRA_MS)), profile) {
+                        (Some(ms), Some(profile)) => {
+                            r.extra_delay_ms.store(ms as u32, std::sync::atomic::Ordering::Release);
+                            *r.profile.lock().unwrap_or_else(|p| p.into_inner()) = profile.as_str().to_owned();
+                            let request_id = request.params.get("request_id").and_then(Value::as_str).filter(|s| !s.is_empty()).unwrap_or(&request.id);
+                            r.mailbox.post(ms as u32, profile.as_str(), request_id);
+                            if is_new {
+                                let algorithm = if profile == LatencyProfile::Resample { "resample" } else { "time_stretch" };
+                                send(&request.id, &request.session_id, json!({"event":"latency_accepted","extra_ms":ms,"request_id":request_id,"algorithm":algorithm,"max_extra_ms":MAX_EXTRA_MS}));
+                            } else {
+                                send(&request.id, &request.session_id, json!({"event":"experimental_delay_accepted","extra_ms":ms,"request_id":request_id}));
+                            }
+                        }
+                        (None, _) => command_error(&request.id, &request.session_id, "invalid_extra_ms", &format!("extra_ms must be 0..={MAX_EXTRA_MS}")),
+                        (_, None) => command_error(&request.id, &request.session_id, "unsupported_profile", "profile must be quality, balanced, fast or resample"),
+                    }
+                } else {
+                    command_error(&request.id, &request.session_id, "no_active_stream", "no active stream for this session");
+                }
             }
             "set_device_volume" => {
                 if let Some(r) = running.as_ref().filter(|r| r.id == request.session_id && r.pending_pin.is_none()) {
@@ -168,7 +257,14 @@ fn main() {
                         request.params.get("sequence").and_then(Value::as_u64).filter(|v| *v > 0)) {
                         r.volume.set(airtoss_engine::volume::Command { sequence, percent: percent as u8 });
                     } else {
-                        send(&request.id, &request.session_id, json!({"event":"device_volume_error","message":"invalid device volume command"}));
+                        send(&request.id, &request.session_id, json!({"event":"device_volume_error","message":"invalid device volume command","command_error":true}));
+                    }
+                }
+            }
+            "fade_out" => {
+                if let Some(r) = running.as_ref().filter(|r| r.id == request.session_id && r.pending_pin.is_none()) {
+                    if let Some(ms) = request.params.get("ms").and_then(Value::as_u64).filter(|ms| (1..=200).contains(ms)) {
+                        r.fade_out.store(ms as u32, std::sync::atomic::Ordering::Release);
                     }
                 }
             }
@@ -188,11 +284,7 @@ fn main() {
                             json!({"event":"gain_changed","gain":g}),
                         );
                     } else {
-                        send(
-                            &request.id,
-                            &request.session_id,
-                            json!({"event":"error","message":"gain must be 0..1"}),
-                        );
+                        command_error(&request.id, &request.session_id, "invalid_gain", "gain must be 0..1");
                     }
                 }
             }
@@ -286,6 +378,10 @@ fn main() {
                     cancel,
                     worker: Some(worker),
                     gain: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0)),
+                    fade_out: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0)),
+                    extra_delay_ms: std::sync::Arc::new(std::sync::atomic::AtomicU32::new(0)),
+                    mailbox: Arc::new(LatencyMailbox::default()),
+                    profile: std::sync::Mutex::new("balanced".into()),
                     pending_pin: Some(tx),
                     volume: airtoss_engine::volume::Control::default(),
                 });
@@ -297,14 +393,19 @@ fn main() {
                 }
                 send(&request.id, &request.session_id, json!({"event":"stopped"}));
             }
-            _ => send(
-                &request.id,
-                &request.session_id,
-                json!({"event":"error","message":"unknown command"}),
-            ),
+            _ => command_error(&request.id, &request.session_id, "unknown_command", "unknown command"),
         }
     }
     if let Some(old) = running {
         drop(old);
     }
 }
+}
+
+#[cfg(windows)]
+fn main() {
+    imp::run();
+}
+
+#[cfg(not(windows))]
+fn main() {}

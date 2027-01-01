@@ -23,13 +23,17 @@
     <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" Version="1.8.25122902" />
     <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" Version="1.8.260921001" />
     <Compile Include="../Core/ImageDownscaler.cs" />
+    <Compile Include="../Core/L.cs" />
+    <Compile Include="../Core/AtomicFile.cs" />
+    <Compile Include="../Core/LanControl.cs" />
     <Compile Include="../Core/PendingSaveCoalescer.cs" />
     <Compile Include="../Core/SliderWheelMath.cs" />
     <Compile Include="../Core/TelemetryStats.cs" />
     <Compile Include="../Shared/Protocol.cs" />
     <Compile Include="../Shared/Studio.cs" />
     <Compile Include="../Shared/UpdateChecker.cs" />
-    <Content Include="../Assets/HomePods/*.png" Link="HomePods/%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <EmbeddedResource Include="../Core/Strings.zh.json" WithCulture="false" LogicalName="AirToss.Core.Strings.zh.json" />
+    <EmbeddedResource Include="../Core/Strings.en.json" WithCulture="false" LogicalName="AirToss.Core.Strings.en.json" />
   </ItemGroup>
   <!-- Unpackaged MRT builds generate the PRI and XBFs but omit them from dotnet publish. -->
   <Target Name="PublishWindowResources" AfterTargets="Publish">

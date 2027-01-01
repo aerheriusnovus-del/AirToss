@@ -40,7 +40,7 @@ public static class ReceiverAggregator
             var servicesByPriority = group.OrderBy(s => s.ServiceType.StartsWith("_airplay", StringComparison.Ordinal) ? 0 : 1).ToArray();
             var service = servicesByPriority[0];
             var txt = service.Txt;
-            var name = service.Instance.Split("._", StringSplitOptions.None)[0];
+            var name = DisplayName(service);
             if (name.Contains('@')) name = name[(name.IndexOf('@') + 1)..];
             var identity = Identity(service);
             var codecText = group.FirstOrDefault(s => s.ServiceType.StartsWith("_raop", StringComparison.Ordinal))?.Txt.GetValueOrDefault("cn", "") ?? "";
@@ -63,9 +63,25 @@ public static class ReceiverAggregator
             return leader with { Id = $"stereo:{group.Key}", Name = leader.GroupName.Length > 0 ? leader.GroupName : leader.Name, Members = members };
         })).OrderBy(r => r.Name, StringComparer.CurrentCultureIgnoreCase).ToArray();
     }
+    private static string DisplayName(ServiceRecord service)
+    {
+        string name = service.Instance;
+        string suffix = "." + service.ServiceType + ".local";
+        if (name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase)) name = name[..^suffix.Length];
+        else
+        {
+            int airplay = name.IndexOf("._airplay.", StringComparison.OrdinalIgnoreCase);
+            int raop = name.IndexOf("._raop.", StringComparison.OrdinalIgnoreCase);
+            int cut = airplay < 0 ? raop : raop < 0 ? airplay : Math.Min(airplay, raop);
+            if (cut > 0) name = name[..cut];
+        }
+        return name;
+    }
+
     private static string Identity(ServiceRecord service)
     {
-        if (service.Txt.TryGetValue("deviceid", out var id)) return id;
+        if (service.Txt.TryGetValue("deviceid", out var id) && !string.IsNullOrWhiteSpace(id)) return id;
+        if (service.Txt.TryGetValue("pi", out var pairId) && !string.IsNullOrWhiteSpace(pairId)) return pairId;
         var at = service.Instance.IndexOf('@');
         return service.ServiceType.StartsWith("_raop", StringComparison.Ordinal) && at > 0 ? service.Instance[..at] : "";
     }

@@ -16,6 +16,9 @@ public sealed record SeriesStats(
 /// </summary>
 public static class TelemetryStats
 {
+    public static long? CounterIncrease(long? previous, long? current) =>
+        previous is { } start && current is { } end && end >= start ? end - start : null;
+
     public static SeriesStats? Summarize(IReadOnlyList<double> values)
     {
         if (values == null || values.Count == 0) return null;

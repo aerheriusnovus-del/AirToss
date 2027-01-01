@@ -1,3 +1,4 @@
+using AirToss.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
@@ -35,7 +36,7 @@ internal static class SyncCalibratorDialog
                 IsOpen = true,
                 IsClosable = false,
                 Severity = InfoBarSeverity.Warning,
-                Message = $"无法启动校准音频流：{player.ErrorMessage}"
+                Message = L.Z("无法启动校准音频流：{0}", player.ErrorMessage)
             });
         }
         else if (!isActive)
@@ -45,7 +46,7 @@ internal static class SyncCalibratorDialog
                 IsOpen = true,
                 IsClosable = false,
                 Severity = InfoBarSeverity.Informational,
-                Message = "当前未连接 HomePod，可先预演；连接音箱后再试才能测出真实的无线延迟。"
+                Message = L.Z("当前未连接 HomePod，可先预演；连接音箱后再试才能测出真实的无线延迟。")
             });
         }
 
@@ -79,7 +80,7 @@ internal static class SyncCalibratorDialog
 
         var readout = new TextBlock { FontSize = 18, FontWeight = Microsoft.UI.Text.FontWeights.SemiBold };
         Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(readout, FontNumeralAlignment.Tabular);
-        var toggleBeat = new Button { Content = "暂停节拍", CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 4, 12, 4) };
+        var toggleBeat = new Button { Content = L.Z("暂停节拍"), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 4, 12, 4) };
         var headerGrid = new Grid();
         headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         headerGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -96,7 +97,7 @@ internal static class SyncCalibratorDialog
             StepFrequency = 1,
             Value = offsetMs
         };
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(slider, "音画校准偏移毫秒");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(slider, L.Z("音画校准偏移毫秒"));
         SliderWheelHelper.Attach(slider, 1);
         root.Children.Add(slider);
 
@@ -107,14 +108,14 @@ internal static class SyncCalibratorDialog
             btn.Click += (_, _) => slider.Value = Math.Clamp(offsetMs + delta, 0, MaxOffsetMs);
             stepsRow.Children.Add(btn);
         }
-        var followTarget = new Button { Content = $"设为目标 {targetLatencyMs} ms", CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 4, 12, 4) };
+        var followTarget = new Button { Content = L.Z("设为目标 {0} ms", targetLatencyMs), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 4, 12, 4) };
         followTarget.Click += (_, _) => slider.Value = Math.Clamp(targetLatencyMs, 0, MaxOffsetMs);
         stepsRow.Children.Add(followTarget);
         root.Children.Add(stepsRow);
 
         root.Children.Add(new TextBlock
         {
-            Text = "听到「滴」声比中心闪光晚 → 调大数值；声音比闪光早 → 调小数值。",
+            Text = L.Z("听到「滴」声比中心闪光晚 → 调大数值；声音比闪光早 → 调小数值。"),
             Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"],
             FontSize = 13,
             TextWrapping = TextWrapping.Wrap
@@ -128,7 +129,7 @@ internal static class SyncCalibratorDialog
             Foreground = (Brush)Application.Current.Resources["TextFillColorSecondaryBrush"]
         };
         Microsoft.UI.Xaml.Documents.Typography.SetNumeralAlignment(playerLine, FontNumeralAlignment.Tabular);
-        var copyBtn = new Button { Content = "复制播放器偏移", CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 4, 12, 4) };
+        var copyBtn = new Button { Content = L.Z("复制播放器偏移"), CornerRadius = new CornerRadius(8), Padding = new Thickness(12, 4, 12, 4) };
         var exportGrid = new Grid { ColumnSpacing = 8 };
         exportGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         exportGrid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -147,7 +148,7 @@ internal static class SyncCalibratorDialog
 
         void RefreshReadout()
         {
-            readout.Text = $"当前测得偏移：{offsetMs} ms";
+            readout.Text = L.Z("当前测得偏移：{0} ms", offsetMs);
             playerLine.Text = $"PotPlayer: -{offsetMs} ms  |  mpv: --audio-delay=-{offsetMs / 1000.0:F3}";
         }
 
@@ -160,15 +161,15 @@ internal static class SyncCalibratorDialog
         toggleBeat.Click += (_, _) =>
         {
             running = !running;
-            toggleBeat.Content = running ? "暂停节拍" : "继续节拍";
+            toggleBeat.Content = running ? L.Z("暂停节拍") : L.Z("继续节拍");
             player.SetPaused(!running);
         };
         copyBtn.Click += (_, _) =>
         {
             var pkg = new DataPackage();
-            pkg.SetText($"AirToss 音画校准偏移 {offsetMs} ms | PotPlayer 同步: -{offsetMs} ms | mpv: --audio-delay=-{offsetMs / 1000.0:F3}");
+            pkg.SetText(L.Z("AirToss 音画校准偏移 {0} ms | PotPlayer 同步: -{1} ms | mpv: --audio-delay=-{2:F3}", offsetMs, offsetMs, offsetMs / 1000.0));
             Clipboard.SetContent(pkg);
-            copyBtn.Content = "已复制";
+            copyBtn.Content = L.Z("已复制");
         };
 
         void OnRendering(object? _, object __)
@@ -204,11 +205,11 @@ internal static class SyncCalibratorDialog
 
         var dialog = new ContentDialog
         {
-            Title = "音画同步校准",
+            Title = L.Z("音画同步校准"),
             Content = root,
-            PrimaryButtonText = "保存校准值",
-            SecondaryButtonText = savedOffsetMs.HasValue ? "清除校准" : "",
-            CloseButtonText = "关闭",
+            PrimaryButtonText = L.Z("保存校准值"),
+            SecondaryButtonText = savedOffsetMs.HasValue ? L.Z("清除校准") : "",
+            CloseButtonText = L.Z("关闭"),
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = xamlRoot,
             RequestedTheme = theme
@@ -334,7 +335,7 @@ internal static class SyncCalibratorDialog
                 CALLBACK_EVENT);
             if (rc != 0 || hWaveOut == IntPtr.Zero)
             {
-                ErrorMessage = $"waveOutOpen 错误码 {rc}";
+                ErrorMessage = L.Z("waveOutOpen 错误码 {0}", rc);
                 hWaveOut = IntPtr.Zero;
                 return;
             }
@@ -354,7 +355,7 @@ internal static class SyncCalibratorDialog
                 rc = waveOutPrepareHeader(hWaveOut, headers[i], headerSize);
                 if (rc != 0)
                 {
-                    ErrorMessage = $"waveOutPrepareHeader 错误码 {rc}";
+                    ErrorMessage = L.Z("waveOutPrepareHeader 错误码 {0}", rc);
                     Dispose();
                     return;
                 }
@@ -366,7 +367,7 @@ internal static class SyncCalibratorDialog
                 rc = waveOutWrite(hWaveOut, headers[i], headerSize);
                 if (rc != 0)
                 {
-                    ErrorMessage = $"waveOutWrite 错误码 {rc}";
+                    ErrorMessage = L.Z("waveOutWrite 错误码 {0}", rc);
                     Dispose();
                     return;
                 }

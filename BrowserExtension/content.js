@@ -18,6 +18,20 @@
   const WEBGL_HOOK_STORAGE_KEY = "__airtoss_sync_webgl_active";
   const WEBGL_HOOK_EVENT = "airtoss-webgl-hook-state";
   const IS_BILIBILI = /(^|\.)bilibili\.com$/i.test(location.hostname || "");
+  let hookGeneration = 0;
+
+  try {
+    window.localStorage?.removeItem?.(WEBGL_HOOK_STORAGE_KEY);
+  } catch {}
+
+  function isHostDisabled(disabledHosts, host) {
+    return Boolean(
+      disabledHosts &&
+      typeof disabledHosts === "object" &&
+      Object.hasOwn(disabledHosts, host) &&
+      disabledHosts[host]
+    );
+  }
 
   function estimateBitmapBytes(w, h) {
     return Math.max(0, (w | 0) * (h | 0) * BYTES_PER_PIXEL);
@@ -46,10 +60,12 @@
     if (!IS_BILIBILI) return;
     const enabled = Boolean(active);
     try {
-      window.localStorage?.setItem(WEBGL_HOOK_STORAGE_KEY, enabled ? "1" : "0");
-    } catch {}
-    try {
-      window.dispatchEvent(new CustomEvent(WEBGL_HOOK_EVENT, { detail: { active: enabled } }));
+      hookGeneration = Number.isSafeInteger(hookGeneration) && hookGeneration < Number.MAX_SAFE_INTEGER
+        ? hookGeneration + 1
+        : 1;
+      window.dispatchEvent(new CustomEvent(WEBGL_HOOK_EVENT, {
+        detail: { active: enabled, generation: hookGeneration }
+      }));
     } catch {}
   }
 
@@ -103,6 +119,8 @@
       this.canvas = null;
       this.ctx = null;
       this.delayMs = 0;
+      this.currentDelayMs = 0;
+      this.lastRenderTs = null;
       this.active = false;
       this.drmBlocked = false;
       this.capturing = false;
@@ -145,6 +163,7 @@
       if (this.delayMs === 0) {
         this.stop();
       } else {
+        if (!this.active) this.currentDelayMs = this.delayMs;
         this.syncState();
       }
     }
@@ -257,6 +276,8 @@
       this.ensureCanvas();
       if (!this.canvas || !this.ctx) return;
       this.active = true;
+      this.currentDelayMs = this.delayMs;
+      this.lastRenderTs = null;
       this.scheduleCapture();
       this.scheduleRender();
     }
@@ -276,6 +297,7 @@
         cancelAnimationFrame(this.rafHandle);
         this.rafHandle = null;
       }
+      this.lastRenderTs = null;
       this.resetStream();
     }
 
@@ -388,9 +410,23 @@
 
     renderFrame() {
       if (!this.active || !this.canvas || !this.ctx) return;
+      const renderNow = performance.now();
+      if (this.lastRenderTs === null) {
+        this.lastRenderTs = renderNow;
+      } else {
+        const dtMs = Math.min(Math.max(0, renderNow - this.lastRenderTs), 100);
+        this.lastRenderTs = renderNow;
+        const diff = this.delayMs - this.currentDelayMs;
+        const maxStep = dtMs * 0.2;
+        if (Math.abs(diff) <= maxStep) {
+          this.currentDelayMs = this.delayMs;
+        } else {
+          this.currentDelayMs += Math.sign(diff) * maxStep;
+        }
+      }
       if (this.queue.length === 0) return;
 
-      const targetTime = performance.now() - this.delayMs;
+      const targetTime = renderNow - this.currentDelayMs;
       if (this.queue[0].time > targetTime) return;
 
       while (this.queue.length >= 2 && this.queue[1].time <= targetTime) {
@@ -491,11 +527,21 @@
         if (msg?.type === "state") {
           desiredDelayMs = Number(msg.delayMs) || 0;
           const appStatus = msg.airtoss ?? msg.winpod;
-          const hookActive = Boolean(
-            msg.prefs?.enabled &&
-            !(location.hostname && msg.prefs?.disabledHosts?.[location.hostname]) &&
-            (!msg.prefs?.autoFollow || (appStatus?.online && appStatus?.active))
-          );
+          const host = location.hostname || "";
+          const siteAllowed = msg.prefs?.enabled && !(host && isHostDisabled(msg.prefs?.disabledHosts, host));
+          let hookActive = false;
+          if (siteAllowed && desiredDelayMs > 0) {
+            if (msg.prefs?.autoFollow) {
+              const lat = appStatus?.latency || {};
+              const eff = lat.effectiveDelayMs !== undefined ? lat.effectiveDelayMs : appStatus?.effective_delay_ms;
+              const lastStable = lat.lastStableEffectiveMs !== undefined ? lat.lastStableEffectiveMs : appStatus?.last_stable_effective_ms;
+              const hasFinite = (v) => v !== null && v !== undefined && Number.isFinite(Number(v));
+              hookActive = Boolean(appStatus?.online && appStatus?.active) &&
+                (hasFinite(eff) || hasFinite(lastStable) || desiredDelayMs > 0);
+            } else {
+              hookActive = true;
+            }
+          }
           updateWebglHookState(hookActive);
           for (const ctrl of controllers.values()) {
             ctrl.setDelay(desiredDelayMs);
@@ -505,6 +551,7 @@
       });
       port.onDisconnect.addListener(() => {
         port = null;
+        updateWebglHookState(false);
         if (!isExtensionAlive()) {
           shutdown();
           return;

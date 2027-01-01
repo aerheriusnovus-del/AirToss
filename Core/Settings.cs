@@ -64,7 +64,7 @@ public sealed record StereoGroup(string Id, string Name, string PrimaryId, strin
 
 public sealed class AppSettings : ObservableObject
 {
-    public int SchemaVersion { get; set; } = 2;
+    public int SchemaVersion { get; set; } = 3;
 
     private bool _StartAtLogin = false;
     public bool StartAtLogin { get => _StartAtLogin; set => Set(ref _StartAtLogin, value); }
@@ -95,6 +95,12 @@ public sealed class AppSettings : ObservableObject
 
     private bool _AutoGameLatency = false;
     public bool AutoGameLatency { get => _AutoGameLatency; set => Set(ref _AutoGameLatency, value); }
+    public int OutputFadeMs { get; set; }
+    public string LatencyPolicy { get; set; } = "manual";
+    public int AdaptiveOffsetMs { get; set; }
+    public string NetworkProtectionProfile { get; set; } = "auto";
+    public string LatencySmoothProfile { get; set; } = "balanced";
+    public Dictionary<string, int> LatencySuggestions { get; set; } = [];
 
     private int? _CalibratedOffsetMs = null;
     public int? CalibratedOffsetMs { get => _CalibratedOffsetMs; set => Set(ref _CalibratedOffsetMs, value); }
@@ -155,6 +161,42 @@ public sealed class AppSettings : ObservableObject
     public string? LastReceiverName { get; set; }
     public string? LastReceiverModel { get; set; }
 
+    private bool _LanControlEnabled = false;
+    public bool LanControlEnabled { get => _LanControlEnabled; set => Set(ref _LanControlEnabled, value); }
+
+    private string _LanDeviceId = "";
+    public string LanDeviceId { get => _LanDeviceId; set => Set(ref _LanDeviceId, value); }
+
+    private string _LanDeviceName = "";
+    public string LanDeviceName { get => _LanDeviceName; set => Set(ref _LanDeviceName, value); }
+
+    private string _LanPairingPin = "";
+    public string LanPairingPin { get => _LanPairingPin; set => Set(ref _LanPairingPin, value); }
+
+    public List<LanPairedClient> LanPairedClients { get; set; } = [];
+    public List<LanSavedPeer> LanSavedPeers { get; set; } = [];
+
+    private bool _WebHubEnabled = false;
+    public bool WebHubEnabled { get => _WebHubEnabled; set => Set(ref _WebHubEnabled, value); }
+
+    private bool _WebHubLanEnabled = false;
+    public bool WebHubLanEnabled { get => _WebHubLanEnabled; set => Set(ref _WebHubLanEnabled, value); }
+
+    private int _WebHubPort = 47910;
+    public int WebHubPort { get => _WebHubPort; set => Set(ref _WebHubPort, value); }
+
+    private int _WebHubLanPort = 47911;
+    public int WebHubLanPort { get => _WebHubLanPort; set => Set(ref _WebHubLanPort, value); }
+
+    private string _WebHubCertificateThumbprint = "";
+    public string WebHubCertificateThumbprint { get => _WebHubCertificateThumbprint; set => Set(ref _WebHubCertificateThumbprint, value); }
+
+    private string _WebHubCertificatePfxPath = "";
+    public string WebHubCertificatePfxPath { get => _WebHubCertificatePfxPath; set => Set(ref _WebHubCertificatePfxPath, value); }
+
+    private string _WebHubCertificatePasswordProtected = "";
+    public string WebHubCertificatePasswordProtected { get => _WebHubCertificatePasswordProtected; set => Set(ref _WebHubCertificatePasswordProtected, value); }
+
     public Dictionary<string, ReceiverOptions> Receivers { get; set; } = new(StringComparer.Ordinal);
     public ObservableCollection<ManualReceiver> ManualReceivers { get; set; } = [];
     public ObservableCollection<StereoGroup> StereoGroups { get; set; } = [];
@@ -171,7 +213,9 @@ public sealed class AppSettings : ObservableObject
 
     public ReceiverOptions ReadOptions(string id) => Receivers.GetValueOrDefault(id) ?? new();
 
-    public int Latency(string id)
+    public bool AdaptiveEnabled => LatencyPolicy is "aggressive" or "balanced" or "stable";
+
+    public int ManualLatency(string id)
     {
         var options = ReadOptions(id);
         return (options.LatencyMode ?? LatencyMode) switch
@@ -183,9 +227,30 @@ public sealed class AppSettings : ObservableObject
         };
     }
 
+    public int Latency(string id)
+    {
+        int manual = ManualLatency(id);
+        return AdaptiveEnabled ? Math.Clamp(manual + AdaptiveOffsetMs, 120, 2000) : manual;
+    }
+
+    public int NetworkProtectionFloorMs()
+    {
+        return int.TryParse(NetworkProtectionProfile, out int ms) && ms is 120 or 240 or 500 ? ms : 0;
+    }
+
+    public int SessionBaseLatency(int targetMs)
+    {
+        int floor = NetworkProtectionFloorMs();
+        if (floor > 0) return Math.Min(floor, Math.Clamp(targetMs, 0, 2000));
+        return targetMs < 120 ? Math.Max(0, targetMs) : 120;
+    }
+
     public double Gain(string id) => Math.Clamp(MasterVolume, 0, 100) / 100d;
 
-    public string? EffectiveEndpoint => CaptureMode == "loopback" ? null : CaptureEndpoint;
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? RuntimeCaptureEndpoint { get; set; }
+
+    public string? EffectiveEndpoint => RuntimeCaptureEndpoint ?? (CaptureMode == "loopback" ? null : CaptureEndpoint);
 
     public string? Validate()
     {
@@ -212,6 +277,10 @@ public sealed class AppSettings : ObservableObject
         if (!TryParseClock(IdleDisconnectStart, out _) || !TryParseClock(IdleDisconnectEnd, out _)) return "Select a valid HH:mm time range.";
         if (StereoGroups.Any(g => string.IsNullOrWhiteSpace(g.PrimaryId) || string.IsNullOrWhiteSpace(g.SecondaryId) || g.PrimaryId == g.SecondaryId)) return "Stereo groups require two distinct speakers.";
         if (CalibratedOffsetMs is < 0 or > 2000) return "Calibrated offset must be between 0 and 2000 ms.";
+        if (LatencyPolicy is not ("manual" or "aggressive" or "balanced" or "stable")) return "Invalid latency policy.";
+        if (AdaptiveOffsetMs is < -80 or > 1600) return "Adaptive latency offset is out of range.";
+        if (NetworkProtectionProfile is not ("auto" or "120" or "240" or "500")) return "Invalid network protection profile.";
+        if (LatencySmoothProfile is not ("quality" or "balanced" or "fast" or "resample")) return "Invalid latency smooth profile.";
         return null;
     }
 
@@ -228,6 +297,7 @@ public sealed class AppSettings : ObservableObject
     public void CopyFrom(AppSettings source)
     {
         SchemaVersion = source.SchemaVersion;
+        RuntimeCaptureEndpoint = source.RuntimeCaptureEndpoint;
         StartAtLogin = source.StartAtLogin;
         MuteWhileStreaming = source.MuteWhileStreaming;
         SyncWindowsVolume = source.SyncWindowsVolume;
@@ -238,6 +308,12 @@ public sealed class AppSettings : ObservableObject
         AvoidBusySpeaker = source.AvoidBusySpeaker;
         HotkeyToastEnabled = source.HotkeyToastEnabled;
         AutoGameLatency = source.AutoGameLatency;
+        OutputFadeMs = source.OutputFadeMs;
+        LatencyPolicy = source.LatencyPolicy;
+        AdaptiveOffsetMs = source.AdaptiveOffsetMs;
+        NetworkProtectionProfile = source.NetworkProtectionProfile;
+        LatencySmoothProfile = source.LatencySmoothProfile;
+        LatencySuggestions = new(source.LatencySuggestions ?? []);
         CalibratedOffsetMs = source.CalibratedOffsetMs;
         IdleDisconnectEnabled = source.IdleDisconnectEnabled;
         IdleDisconnectMinutes = source.IdleDisconnectMinutes;
@@ -257,6 +333,19 @@ public sealed class AppSettings : ObservableObject
         LastReceiverId = source.LastReceiverId;
         LastReceiverName = source.LastReceiverName;
         LastReceiverModel = source.LastReceiverModel;
+        LanControlEnabled = source.LanControlEnabled;
+        LanDeviceId = source.LanDeviceId;
+        LanDeviceName = source.LanDeviceName;
+        LanPairingPin = source.LanPairingPin;
+        LanPairedClients = source.LanPairedClients.ToList();
+        LanSavedPeers = source.LanSavedPeers.ToList();
+        WebHubEnabled = source.WebHubEnabled;
+        WebHubLanEnabled = source.WebHubLanEnabled;
+        WebHubPort = source.WebHubPort;
+        WebHubLanPort = source.WebHubLanPort;
+        WebHubCertificateThumbprint = source.WebHubCertificateThumbprint;
+        WebHubCertificatePfxPath = source.WebHubCertificatePfxPath;
+        WebHubCertificatePasswordProtected = source.WebHubCertificatePasswordProtected;
         Extra = source.Extra?.ToDictionary(p => p.Key, p => p.Value.Clone());
         foreach (var id in Receivers.Keys.Except(source.Receivers.Keys).ToArray()) Receivers.Remove(id);
         foreach (var (id, options) in source.Receivers) Options(id).CopyFrom(options);
@@ -278,8 +367,12 @@ public sealed class AppSettings : ObservableObject
         }
     }
 
-    public AppSettings Clone() =>
-        JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(this, JsonOptions), JsonOptions)!;
+    public AppSettings Clone()
+    {
+        var clone = JsonSerializer.Deserialize<AppSettings>(JsonSerializer.Serialize(this, JsonOptions), JsonOptions)!;
+        clone.RuntimeCaptureEndpoint = RuntimeCaptureEndpoint;
+        return clone;
+    }
 
     public static readonly string[] Modes = ["realtime", "normal", "buffered", "custom"];
     public static readonly string[] SampleRates = ["44100", "48000"];

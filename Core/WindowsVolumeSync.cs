@@ -130,7 +130,7 @@ public sealed class WindowsVolumeSync(IWindowsVolumeEndpoint endpoint,
         {
             if (_disposed) return Task.CompletedTask;
             var receiver = snapshot.Receiver;
-            var eligible = enabled && snapshot.State is PlaybackState.Streaming or PlaybackState.Standby
+            var eligible = enabled && (snapshot.State is PlaybackState.Streaming or PlaybackState.Standby || snapshot.State == PlaybackState.Connecting && _active is { } curSession && receiver != null && curSession.ReceiverId == receiver.Id && curSession.EndpointId == endpointId)
                 && snapshot.ConnectionId is not null && receiver is not null && receiver.Complete
                 && (!receiver.IsGroup || receiver.Peers.Count(peer => peer.IsLeader) == 1);
             var desired = eligible ? new SessionKey(snapshot.ConnectionId!, receiver!.Id, endpointId, windowsMaster) : null;

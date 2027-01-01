@@ -61,6 +61,7 @@ struct Pending {
     sent: Option<Instant>,
     write_failed: bool,
     settled: bool,
+    confirmed: bool,
 }
 impl Pending {
     fn poll_interval(&self, now: Instant) -> Duration {
@@ -82,6 +83,7 @@ impl Pending {
                     && values.iter().all(|v| *v == Some(command.percent))
                 {
                     self.settled = true;
+                    self.confirmed = true;
                     return "confirmed";
                 }
                 if !self.write_failed
@@ -92,6 +94,10 @@ impl Pending {
                     return "pending";
                 }
                 self.settled = true;
+                self.confirmed = false;
+                return "unconfirmed";
+            }
+            if !self.confirmed {
                 return "unconfirmed";
             }
         }
@@ -241,7 +247,50 @@ mod tests {
         );
         assert_eq!(
             pending.status(&[None], now + Duration::from_secs(4)),
-            "unsynced"
+            "unconfirmed"
+        );
+    }
+    #[test]
+    fn unconfirmed_latches_until_new_sequence() {
+        let now = Instant::now();
+        let mut pending = Pending {
+            command: Some(Command {
+                sequence: 7,
+                percent: 40,
+            }),
+            sent: Some(now),
+            ..Pending::default()
+        };
+        assert_eq!(
+            pending.status(&[Some(20)], now + Duration::from_secs(3)),
+            "unconfirmed"
+        );
+        for step in 4..=30 {
+            assert_eq!(
+                pending.status(&[Some(20)], now + Duration::from_secs(step)),
+                "unconfirmed"
+            );
+            assert_eq!(
+                pending.status(&[Some(40)], now + Duration::from_secs(step)),
+                "unconfirmed",
+                "external volume reaching the old target must not confirm sequence 7"
+            );
+        }
+
+        pending = Pending {
+            command: Some(Command {
+                sequence: 8,
+                percent: 55,
+            }),
+            sent: Some(now + Duration::from_secs(31)),
+            ..Pending::default()
+        };
+        let next = now + Duration::from_secs(31);
+        assert_eq!(pending.status(&[Some(40)], next), "pending");
+        assert_eq!(
+            pending.status(&[Some(55)], next),
+            "confirmed",
+            "a new sequence confirms when the receiver reaches its target"
         );
     }
     #[test]

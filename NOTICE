@@ -1,0 +1,28 @@
+AirToss — GPL-3.0-or-later
+
+Portions Copyright (C) 2026 AirFlash contributors
+Modifications Copyright (C) 2026 AirToss contributors
+
+AirToss is a derivative work of AirFlash (https://github.com/Ding-Kyoma/AirFlash).
+Upstream AirFlash is dual-licensed by its copyright holders under either the GNU
+General Public License version 3 or later, or the AirFlash Commercial License.
+Exercising the GPL option, AirToss distributes this derivative work under the
+GNU General Public License, version 3 or later (GPL-3.0-or-later). The full text
+of the GNU General Public License version 3 is in `LICENSE` at the repository
+root and in `Licenses/LICENSE-GPLv3`.
+
+Upstream AirFlash commercial licensing is separate from this GPL-3.0-or-later
+distribution. AirFlash commercial licenses are granted solely by the upstream
+AirFlash copyright holders and must be obtained from them at
+https://github.com/Ding-Kyoma/AirFlash (issues: https://github.com/Ding-Kyoma/AirFlash/issues).
+AirToss and its contributors do not sell, sublicense, or grant commercial
+licenses to upstream AirFlash code.
+
+Notices and license texts for third-party components are provided in:
+  - Licenses/ThirdPartyNotices.txt        (.NET / managed dependencies and upstream notice)
+  - Licenses/ThirdPartyNotices-Rust.txt   (Rust static-linked crates)
+
+Trademark notice: HomePod and AirPlay are trademarks of Apple Inc. AirToss is an
+independent open-source project and is not affiliated with or endorsed by
+Apple Inc. References to these marks are nominative only, to indicate
+compatibility with AirPlay-capable speakers. No Apple product photographs or artwork are bundled.

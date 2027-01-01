@@ -27,6 +27,13 @@ pub(crate) fn transient(error: &io::Error) -> bool {
     false
 }
 
+// Windows ICMP port-unreachable surfaces as WSAECONNRESET (10054) on a connected
+// UDP socket. Retransmit resends may safely ignore and retry on the next pass,
+// while the general MediaRTP retry queue keeps its stricter transient policy.
+pub(crate) fn retransmit_transient(error: &io::Error) -> bool {
+    transient(error) || error.kind() == io::ErrorKind::ConnectionReset
+}
+
 #[derive(Default, Serialize)]
 pub(crate) struct RetryStats {
     pub queued: u64,
@@ -153,6 +160,14 @@ mod tests {
         assert_eq!(q.service_one(now, |_| Err(io::ErrorKind::ConnectionReset.into())), RetryResult::Progress);
         assert_eq!(q.service_one(now, |_| Ok(1)), RetryResult::Progress);
         assert_eq!(q.len(), 0); assert_eq!(q.stats.failed, 2);
+    }
+    #[test]
+    fn connection_reset_is_transient_only_for_retransmit_resend() {
+        let err = io::Error::from(io::ErrorKind::ConnectionReset);
+        assert!(retransmit_transient(&err));
+        assert!(!transient(&err));
+        assert!(retransmit_transient(&io::ErrorKind::WouldBlock.into()));
+        assert!(!retransmit_transient(&io::ErrorKind::InvalidInput.into()));
     }
     #[test]
     fn datagram_older_than_80ms_can_recover_within_160ms_playback_budget() {

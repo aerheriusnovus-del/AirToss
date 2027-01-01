@@ -1,20 +1,24 @@
 using System.Drawing.Drawing2D;
 using Microsoft.Win32;
+using AirToss.Core;
 
 namespace AirToss;
 
 internal sealed class TrayMenu : ToolStripDropDown
 {
     readonly Func<Panel> readState;
+    readonly Func<Task<StudioView>> readStudio;
     readonly Action<Command> run;
     readonly Action open, settings, quit;
     TrayPanel? panel;
     int panelDpi;
     bool panelDark;
 
-    public TrayMenu(Func<Panel> readState, Action<Command> run, Action open, Action settings, Action quit)
+    public TrayMenu(Func<Panel> readState, Func<Task<StudioView>> readStudio,
+        Action<Command> run, Action open, Action settings, Action quit)
     {
         this.readState = readState;
+        this.readStudio = readStudio;
         this.run = run;
         this.open = open;
         this.settings = settings;
@@ -23,7 +27,7 @@ internal sealed class TrayMenu : ToolStripDropDown
         LayoutStyle = ToolStripLayoutStyle.Flow;
         Padding = Padding.Empty;
         BackColor = TrayPanel.Surface;
-        AccessibleName = "AirToss 快捷控制";
+        AccessibleName = L.Z("AirToss 快捷控制");
     }
 
     public void ShowAt(Point anchor)
@@ -42,6 +46,7 @@ internal sealed class TrayMenu : ToolStripDropDown
                 () => { Close(); settings(); },
                 () => { Close(); quit(); },
                 () => { Close(); EditLatency(); },
+                ShowOutputs,
                 () => Close());
             var host = new ToolStripControlHost(panel)
             {
@@ -77,11 +82,31 @@ internal sealed class TrayMenu : ToolStripDropDown
         if (Visible) panel?.ShowState(readState());
     }
 
+    async void ShowOutputs()
+    {
+        var anchor = new Point(Left, Bottom);
+        Close();
+        StudioView studio;
+        try { studio = await readStudio(); }
+        catch { open(); return; }
+        if (IsDisposed) return;
+        var outputs = new ContextMenuStrip { AccessibleName = L.Z("切换播放设备") };
+        foreach (var output in QuickOutput.List(readState(), studio))
+        {
+            var item = outputs.Items.Add(output.Label);
+            item.Enabled = !output.Detail.StartsWith("当前");
+            item.Click += (_, _) => run(output.Command);
+        }
+        if (outputs.Items.Count == 0) outputs.Items.Add(L.Z("当前没有可用播放设备")).Enabled = false;
+        outputs.Closed += (_, _) => outputs.Dispose();
+        outputs.Show(anchor);
+    }
+
     void EditLatency()
     {
         using var dialog = new Form
         {
-            Text = "AirToss · 自定义延迟（ms）",
+            Text = L.Z("AirToss · 自定义延迟（ms）"),
             StartPosition = FormStartPosition.CenterScreen,
             ClientSize = new Size(260, 94),
             FormBorderStyle = FormBorderStyle.FixedDialog,
@@ -98,7 +123,7 @@ internal sealed class TrayMenu : ToolStripDropDown
         };
         var ok = new Button
         {
-            Text = "应用",
+            Text = L.Z("应用"),
             DialogResult = DialogResult.OK,
             Location = new Point(165, 53)
         };
@@ -144,12 +169,12 @@ internal sealed class TrayPanel : UserControl
     internal static Color SwitchOffTrack => SystemInformation.HighContrast ? SystemColors.ControlDark
         : IsDarkTheme() ? Color.FromArgb(72, 72, 74) : Color.FromArgb(188, 190, 196);
 
-    static readonly (int Ms, string Label, string Glyph)[] Presets =
+    static (int Ms, string Label, string Glyph)[] Presets =>
     [
-        (120, "游戏 · 低延迟", "\uE7FC"),
-        (180, "观影 · 均衡", "\uE714"),
-        (240, "听歌 · 日常", "\uE8D6"),
-        (300, "稳妥 · 大缓冲", "\uE81C")
+        (120, L.Z("游戏 · 低延迟"), "\uE7FC"),
+        (180, L.Z("观影 · 均衡"), "\uE714"),
+        (240, L.Z("听歌 · 日常"), "\uE8D6"),
+        (300, L.Z("稳妥 · 大缓冲"), "\uE81C")
     ];
 
     readonly Font body, emphasis, small, symbols;
@@ -165,7 +190,8 @@ internal sealed class TrayPanel : UserControl
     string? receiverId;
     bool connected;
 
-    public TrayPanel(int dpi, Action<Command> run, Action open, Action settings, Action quit, Action editLatency, Action dismiss)
+    public TrayPanel(int dpi, Action<Command> run, Action open, Action settings, Action quit,
+        Action editLatency, Action selectOutput, Action dismiss)
     {
         this.dpi = dpi;
         this.dismiss = dismiss;
@@ -179,9 +205,9 @@ internal sealed class TrayPanel : UserControl
         symbols = new("Segoe MDL2 Assets", 12);
 
         Add(new Label { Text = "AirToss", Font = emphasis, ForeColor = Ink, TextAlign = ContentAlignment.MiddleLeft }, 16, 7, 200, 31);
-        Button("设置", "\uE713", 269, 6, 32, 32, settings, TrayButtonKind.Icon);
-        playTab = Button("播放", "", 15, 47, 142, 25, () => SelectPage(false), TrayButtonKind.Tab);
-        delayTab = Button("延迟", "", 158, 47, 143, 25, () => SelectPage(true), TrayButtonKind.Tab);
+        Button(L.Z("设置"), "\uE713", 269, 6, 32, 32, settings, TrayButtonKind.Icon);
+        playTab = Button(L.Z("播放"), "", 15, 47, 142, 25, () => SelectPage(false), TrayButtonKind.Tab);
+        delayTab = Button(L.Z("延迟"), "", 158, 47, 143, 25, () => SelectPage(true), TrayButtonKind.Tab);
 
         device = Button("HomePod", "\uE7F5", 9, 83, 298, 58, () =>
         {
@@ -195,7 +221,7 @@ internal sealed class TrayPanel : UserControl
         }, TrayButtonKind.Device);
 
         var volumeIcon = Add(new Label { Text = "\uE767", ForeColor = Muted, Font = symbols, TextAlign = ContentAlignment.MiddleCenter }, 17, 154, 33, 29);
-        var volumeTitle = Add(new Label { Text = "音量", ForeColor = Ink, Font = body, TextAlign = ContentAlignment.MiddleLeft }, 60, 147, 104, 31);
+        var volumeTitle = Add(new Label { Text = L.Z("音量"), ForeColor = Ink, Font = body, TextAlign = ContentAlignment.MiddleLeft }, 60, 147, 104, 31);
         level = Add(new Label { ForeColor = Muted, Font = small, TextAlign = ContentAlignment.MiddleRight }, 214, 147, 74, 31);
         slider = Add(new TrackBar
         {
@@ -203,7 +229,7 @@ internal sealed class TrayPanel : UserControl
             Maximum = 100,
             TickStyle = TickStyle.None,
             AutoSize = false,
-            AccessibleName = "HomePod 音量",
+            AccessibleName = L.Z("HomePod 音量"),
             BackColor = Surface
         }, 56, 177, 238, 30);
         slider.Scroll += (_, _) =>
@@ -229,7 +255,7 @@ internal sealed class TrayPanel : UserControl
                 run(new("volume", Value: slider.Value));
             }
         };
-        mark = Button("标记刚才的卡顿", "\uE7C1", 9, 220, 298, 42, () => { dismiss(); run(new("mark")); });
+        mark = Button(L.Z("标记刚才的卡顿"), "\uE7C1", 9, 220, 298, 42, () => { dismiss(); run(new("mark")); });
         playback = [device, volumeIcon, volumeTitle, level, slider, mark];
 
         for (int i = 0; i < Presets.Length; i++)
@@ -247,11 +273,12 @@ internal sealed class TrayPanel : UserControl
             choice.SetDetail("", $"{preset.Ms} ms", false);
             choices[i] = choice;
         }
-        custom = Button("自定义延迟…", "\uE70F", 9, 229, 298, 36, editLatency, TrayButtonKind.Choice);
+        custom = Button(L.Z("自定义延迟…"), "\uE70F", 9, 229, 298, 36, editLatency, TrayButtonKind.Choice);
         delays = [.. choices, custom];
-        mute = Button("静音", "\uE74F", 9, 273, 298, 32, () => run(new("mute")), TrayButtonKind.Switch);
-        Button("打开主窗口", "\uE8A7", 9, 307, 170, 34, open);
-        Button("退出", "\uE7E8", 231, 307, 76, 34, quit);
+        mute = Button(L.Z("静音"), "\uE74F", 9, 273, 298, 32, () => run(new("mute")), TrayButtonKind.Switch);
+        Button(L.Z("打开主窗口"), "\uE8A7", 9, 307, 126, 34, open);
+        Button(L.Z("输出"), "\uE7F5", 139, 307, 87, 34, selectOutput);
+        Button(L.Z("退出"), "\uE7E8", 231, 307, 76, 34, quit);
         SelectPage(false);
     }
 
@@ -288,7 +315,7 @@ internal sealed class TrayPanel : UserControl
         receiverId = receiver?.Id;
         connected = state.Active;
         device.Text = receiver?.Name ?? "HomePod";
-        string command = state.Active ? "断开连接" : "连接";
+        string command = state.Active ? L.Z("断开连接") : L.Z("连接");
         string shortcut = state.HotkeyReady && state.Hotkey.Length > 0 ? "   " + Chord.Label(state.Hotkey) : "";
         device.SetDetail($"{state.Status} · {command}{shortcut}", "", state.Active);
         device.AccessibleName = $"{command} {device.Text}";
@@ -300,6 +327,7 @@ internal sealed class TrayPanel : UserControl
         mute.SetDetail("", "", state.Volume == 0);
         for (int i = 0; i < Presets.Length; i++)
         {
+            choices[i].Text = Presets[i].Label;
             choices[i].SetDetail("", $"{Presets[i].Ms} ms", state.Latency == Presets[i].Ms);
         }
         bool isCustom = !Presets.Any(preset => preset.Ms == state.Latency);
@@ -382,7 +410,7 @@ internal sealed class TrayButton : Button
         caption = subtitle;
         value = hint;
         selected = on;
-        AccessibleDescription = string.Join(" ", new[] { caption, value, on ? "已选中" : "" }.Where(s => s.Length > 0));
+        AccessibleDescription = string.Join(" ", new[] { caption, value, on ? L.Z("已选中") : "" }.Where(s => s.Length > 0));
         Invalidate();
     }
 

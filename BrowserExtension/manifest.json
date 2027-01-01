@@ -1,7 +1,8 @@
 {
   "manifest_version": 3,
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEArVBz0dB8Fr/8hOAtYsNdQYKLbcXrZ7UKtEZhfYRknQfWmPyNERgJ5Yipircl4zq2zlHHA20DFC/zoKCUrPhDWnjU3jFrdbxPbTnMmNEratmowFZiUZELA2CYXk9fzAFlPtn6zUOLtbMwWy3GqkulKGo9WKbRqH7deGTHdidfpQ79quivaysjmX3IWmOVgasVzfLZ+rmQMH8ZB8f9tIY/Yc7K4AlJdq3cl05pXeFInJ0SDxzdWKNYwrhaaAZWWLOENcMb2TpkoaGDWYD1rt2mz0pS4cQzEiCz77+oDN5inZlU15oR8shQJWsND1ykeK3a/NDrBzM5VlmUZCOce3dgFQIDAQAB",
   "name": "AirToss 音画同步伴侣",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "description": "自动同步 AirToss（原 WinPod） / HomePod AirPlay 延迟，在观看网页视频（含 B 站与 YouTube）时延迟画面对齐音画。",
   "icons": {
     "128": "icon128.png"

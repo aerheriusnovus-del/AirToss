@@ -11,6 +11,8 @@ internal sealed class BrowserBridge : IDisposable
     const int MaxHeaderBytes = 8192;
     const int MaxHeaderLines = 64;
     const int MaxConcurrentConnections = 16;
+    const string AllowedExtensionId = "dfhohheepehnemlemlpkilmjmihdndem";
+    const string ExtraExtensionOriginEnv = "AIRTOSS_EXTRA_EXTENSION_ORIGIN";
 
     readonly Func<object> readStatus;
     readonly CancellationTokenSource stop = new();
@@ -328,19 +330,20 @@ internal sealed class BrowserBridge : IDisposable
             return false;
         }
         if (!Uri.TryCreate(origin, UriKind.Absolute, out var uri)) return false;
-        if (!uri.Scheme.Equals("chrome-extension", StringComparison.OrdinalIgnoreCase) &&
-            !uri.Scheme.Equals("extension", StringComparison.OrdinalIgnoreCase) &&
-            !uri.Scheme.Equals("moz-extension", StringComparison.OrdinalIgnoreCase))
-        {
-            return false;
-        }
         if (!string.IsNullOrEmpty(uri.UserInfo) || uri.Port >= 0 || uri.AbsolutePath != "/") return false;
         if (string.IsNullOrEmpty(uri.Host) || uri.Host.Length > 128) return false;
         foreach (char ch in uri.Host)
         {
             if (!char.IsAsciiLetterOrDigit(ch) && ch is not ('-' or '_')) return false;
         }
-        return true;
+        string? extraOrigin = Environment.GetEnvironmentVariable(ExtraExtensionOriginEnv);
+        if (!string.IsNullOrEmpty(extraOrigin) &&
+            origin.Equals(extraOrigin, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+        return uri.Scheme.Equals("chrome-extension", StringComparison.OrdinalIgnoreCase) &&
+               uri.Host.Equals(AllowedExtensionId, StringComparison.OrdinalIgnoreCase);
     }
 
     public void Dispose()

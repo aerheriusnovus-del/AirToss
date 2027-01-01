@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>AirToss 局域网网页中枢</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/app.js" defer></script>
+</head>
+<body>
+  <a class="skip-link" href="#mainContent">跳到主要内容</a>
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark" aria-hidden="true">AT</span>
+      <div>
+        <h1>AirToss 网页中枢</h1>
+        <p class="brand-sub">统一控制客户端 · 音频由发送端直接发送</p>
+      </div>
+    </div>
+    <div class="topbar-status">
+      <span id="connectionPill" class="pill pill-neutral">正在加载</span>
+      <span id="principalPill" class="pill pill-muted" hidden></span>
+    </div>
+  </header>
+
+  <div id="globalAlert" class="alert alert-danger" role="alert" hidden>
+    <div class="alert-body">
+      <strong id="globalAlertTitle">提示</strong>
+      <span id="globalAlertText"></span>
+    </div>
+    <div class="alert-actions">
+      <button id="globalAlertRetry" class="btn btn-sm" type="button">重试</button>
+      <button id="globalAlertDismiss" class="btn btn-sm btn-ghost" type="button">关闭</button>
+    </div>
+  </div>
+
+  <nav id="tabBar" class="tabbar" aria-label="主要导航" hidden>
+    <button type="button" class="tab-btn is-active" data-tab="overview">总览</button>
+    <button type="button" class="tab-btn" data-tab="senders">发送端详情</button>
+    <button type="button" class="tab-btn" data-tab="mixer">混音器</button>
+    <button type="button" class="tab-btn" data-tab="devices">配对与设备</button>
+  </nav>
+
+  <main id="mainContent" class="container" tabindex="-1">
+    <section id="loadingView" class="state-card" aria-live="polite">
+      <h2>正在连接网页中枢</h2>
+      <p id="loadingText">正在读取控制快照…</p>
+    </section>
+
+    <section id="pairingView" class="state-card pairing-card" hidden>
+      <h2>设备配对</h2>
+      <p class="muted">每个浏览器使用独立凭据。配对码一次性有效、短时过期、限制尝试次数，且必须由这台 Windows 主机确认后才签发凭据。</p>
+      <div id="pairingSteps" class="pairing-steps">
+        <button id="requestPairingBtn" class="btn btn-primary" type="button">1. 发起配对请求</button>
+        <div id="pairingTicket" class="pairing-ticket" hidden>
+          <p>配对请求编号：<code id="pairingIdText" class="mono"></code></p>
+          <p>本次配对码：<strong id="pairingCodeText" class="pairing-code"></strong></p>
+          <p id="pairingExpiryText" class="muted"></p>
+          <ol class="help-list">
+            <li>在 Windows 上打开 AirToss 主窗口，进入侧栏「中枢」页。</li>
+            <li>在「局域网网页中枢」的配对确认列表中核对请求编号，点击「批准」（所有已配对浏览器统一为管理员权限）。</li>
+            <li>回到本页面点击下面的「完成配对」。</li>
+          </ol>
+          <button id="confirmPairingBtn" class="btn btn-primary" type="button">2. 完成配对并登录</button>
+        </div>
+      </div>
+      <details class="manual-pair">
+        <summary>已有配对请求编号和配对码？手动输入</summary>
+        <label class="field-label" for="manualPairingId">配对请求编号</label>
+        <input id="manualPairingId" type="text" autocomplete="off" maxlength="64">
+        <label class="field-label" for="manualPairingCode">配对码</label>
+        <input id="manualPairingCode" type="text" autocomplete="off" maxlength="16">
+        <button id="manualConfirmPairingBtn" class="btn" type="button">验证并登录</button>
+      </details>
+      <p id="pairingMessage" class="alert alert-info" role="status" hidden></p>
+    </section>
+
+    <div id="workspace" hidden>
+      <section id="conflictPanel" class="conflict-card" aria-live="assertive" hidden>
+        <div>
+          <p class="eyebrow">需要处理的冲突</p>
+          <h2 id="conflictTitle">控制冲突</h2>
+          <p id="conflictMessage"></p>
+          <p id="conflictOwner" class="muted"></p>
+        </div>
+        <div class="button-row">
+          <button id="conflictDismissBtn" type="button" class="btn btn-ghost">关闭提示</button>
+          <button id="conflictRefreshBtn" type="button" class="btn">刷新状态</button>
+          <button id="conflictRetryBtn" type="button" class="btn">重试（非强制）</button>
+          <button id="conflictTakeoverBtn" type="button" class="btn btn-danger">申请强制接管</button>
+        </div>
+      </section>
+
+      <section id="tab-overview" class="tab-panel">
+        <div id="overviewStats" class="stats-grid"></div>
+        <div class="section-head">
+          <h2>发送端</h2>
+          <button id="refreshSnapshotBtn" class="btn btn-sm" type="button">刷新全部状态</button>
+        </div>
+        <div id="senderGrid" class="card-grid"></div>
+
+        <div class="section-head">
+          <h2>正在执行与近期任务</h2>
+          <div class="segmented" role="group" aria-label="任务筛选">
+            <button type="button" class="chip is-active" data-job-filter="active">进行中</button>
+            <button type="button" class="chip" data-job-filter="all">全部</button>
+          </div>
+        </div>
+        <div id="jobsList" class="stack"></div>
+
+        <h2>接收端与播放所有权</h2>
+        <p class="muted small">中枢只协调已接入 AirToss 的发送端；第三方 AirPlay 发送端仅作为占用状态显示。</p>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>音箱 / 立体声</th><th>占用状态</th><th>所有者</th><th>租约与 fencing</th></tr></thead>
+            <tbody id="receiversTableBody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section id="tab-senders" class="tab-panel" hidden>
+        <div id="senderDetailRoot"></div>
+      </section>
+
+      <section id="tab-mixer" class="tab-panel" hidden>
+        <div class="section-head">
+          <h2>混音器</h2>
+          <span class="muted small">仅显示支持混音器的发送端；滑块松手后立即发送最终值。</span>
+        </div>
+        <div id="mixerSenderPicker" class="chip-row"></div>
+        <div id="mixerRoot"></div>
+      </section>
+
+      <section id="tab-devices" class="tab-panel" hidden>
+        <div class="section-head">
+          <h2>已配对浏览器设备</h2>
+          <button id="refreshDevicesBtn" type="button" class="btn btn-sm">刷新设备列表</button>
+        </div>
+        <p id="devicePermissionNote" class="muted"></p>
+        <div class="table-wrap">
+          <table class="data-table">
+            <thead><tr><th>设备</th><th>最近活动</th><th>状态</th><th>操作</th></tr></thead>
+            <tbody id="devicesTableBody"></tbody>
+          </table>
+        </div>
+        <div class="section-head">
+          <h2>审计记录</h2>
+          <button id="refreshAuditBtn" type="button" class="btn btn-sm">刷新审计</button>
+        </div>
+        <div id="auditRoot"></div>
+      </section>
+    </div>
+  </main>
+</body>
+</html>

@@ -27,6 +27,9 @@ $app=Start-Process (Join-Path $Bin 'AirToss.exe') '--tray' -PassThru -WindowStyl
 try {
     $state=Ok @{Action='state'}
     Assert (!$state.Active -and $state.Latency -eq 240) 'Expected an idle host at 240 ms'
+    $hub=(Ok @{Action='state';Value=2}).LanControl
+    Assert ($null -ne $hub -and !$hub.Enabled -and $hub.Pin.Length -eq 6) 'Hub did not expose a disabled initial state'
+    Assert ($null -eq (Ok @{Action='state'}).LanControl) 'Hub data appeared in the regular playback state'
     # A connected client that has not sent its request must not block the window.
     $slow=[IO.Pipes.NamedPipeClientStream]::new('.',$pipeName,[IO.Pipes.PipeDirection]::InOut)
     try{
@@ -55,6 +58,24 @@ try {
     Assert ((Request @{Action='hotkey';Text='6:122'}).Error) 'Conflicting global shortcut was accepted'
     $mixer=(Request @{Action='studio'}).Studio
     Assert ($mixer.Outputs.Count -gt 0) 'Studio could not enumerate outputs'
+    $diagnostic=Request @{Action='diagnose'}
+    Assert (!$diagnostic.Error -and $diagnostic.Checks.Name -contains 'Windows 输出') 'Diagnostics did not enumerate Windows output'
+    Assert ($diagnostic.Checks.Name -contains '遗留输出恢复') 'Diagnostics omitted the output recovery check'
+    Assert ((Request @{Action='switch-local-output';Id='missing-endpoint-for-test'}).Error) 'Switch accepted an invalid endpoint'
+    Assert (!(Request @{Action='repair-output'}).Error) 'No-op output recovery failed'
+    Assert ((Request @{Action='output-fade';Value=201}).Error) 'Invalid audio fade was accepted'
+    Ok @{Action='output-fade';Value=120}
+    Assert ((Ok @{Action='state'}).OutputFadeMs -eq 120) 'Audio fade preference was not saved'
+    Ok @{Action='latency-policy';Text='balanced'}
+    Assert ((Ok @{Action='state'}).LatencyPolicy -eq 'balanced') 'Smart delay policy was not saved'
+    Assert ((Request @{Action='apply-latency-suggestion';Value=180}).Error) 'Inactive delay recommendation was accepted'
+    Ok @{Action='latency';Value=173}
+    Assert ((Ok @{Action='state'}).LatencyPolicy -eq 'manual') 'Manual latency did not take precedence'
+    $testApp=(Get-Process -Id $PID).Path
+    Ok @{Action='app-automation';Id=$testApp;Text='speaker'}
+    Assert ((Request @{Action='studio'}).Studio.Settings.ApplicationOutputs.PSObject.Properties[$testApp].Value -eq 'speaker') 'Application automation was not saved'
+    Ok @{Action='app-automation';Id=$testApp;Text=''}
+    Assert (!$((Request @{Action='studio'}).Studio.Settings.ApplicationOutputs.PSObject.Properties[$testApp])) 'Application automation was not removed'
     Ok @{Action='options';Text='48000';Value=2}
     $state=Ok @{Action='state'}
     Assert ($state.Rate -eq '48000' -and !$state.Reconnect -and $state.Standby) 'Settings did not persist'
@@ -141,12 +162,16 @@ try {
         $windowPattern.SetWindowVisualState([Windows.Automation.WindowVisualState]::Maximized)
         Start-Sleep -Milliseconds 450
         CheckPlaybackBounds $true
+        $wideVolume=(Element 'Volume').Current.BoundingRectangle.Width
+        $wideLatency=(Element 'LatencySlider').Current.BoundingRectangle.Width
         Assert (((Element 'Recent').Current.Name -split '\r?\n').Count -eq 3) 'Maximized playback should show three recent events' 
         $windowPattern.SetWindowVisualState([Windows.Automation.WindowVisualState]::Normal)
         Start-Sleep -Milliseconds 250
         $transform.Resize(590,[Math]::Max($normal.Height,760))
         Start-Sleep -Milliseconds 350
         CheckPlaybackBounds $false
+        Assert ($wideVolume -gt (Element 'Volume').Current.BoundingRectangle.Width -and
+                $wideLatency -gt (Element 'LatencySlider').Current.BoundingRectangle.Width) 'Sliders did not grow in the wider layout'
         $transform.Resize($normal.Width,$normal.Height)
         Start-Sleep -Milliseconds 250
         Assert (((Element 'Recent').Current.Name -split '\r?\n').Count -eq 1) 'Restored playback should show one recent event'
@@ -173,6 +198,20 @@ try {
         WaitFor { $null -ne (Element 'AppList') -and $null -ne (Element 'EqHint') -and $null -ne (Element 'ManualMix') -and $null -ne (Element 'LiveMix') } 'Mixer page controls missing'
         SelectPage '运行记录'
         WaitFor { $null -ne (Element 'LogMark') -and $null -ne (Element 'StatLocalValue') -and $null -ne (Element 'EventCountLabel') -and $null -ne (Element 'Timeline') } 'Logs page controls missing'
+        Assert ((Element 'StatDropMeta').Current.Name -match '采样增量' -and
+                (Element 'StatDropTotal').Current.Name -match '本次连接累计') 'Packet counts do not distinguish interval from connection totals'
+        WaitFor { (Element 'DiagnosisSummary').Current.Name -match '有效采样较少' } 'Logs did not summarize the idle diagnostic state'
+        $diagnoseButton=ByName $root '诊断与修复'
+        Assert ($null -ne $diagnoseButton) 'Missing diagnostic dialog entry'
+        $diagnoseButton.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        WaitFor { $null -ne (ByName $root '复制报告') } 'Diagnostic report did not open'
+        (ByName $root '关闭').GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+        SelectPage '中枢'
+        WaitFor { $null -ne (Element 'LanControlToggle') } 'Hub controls missing'
+        Ok @{Action='lan-toggle';Value=1}
+        WaitFor { $null -ne (Element 'LanPinText') -and (Element 'LanPinText').Current.Name -match '\d{6}$' } 'Enabled hub did not show pairing controls'
+        Ok @{Action='lan-toggle';Value=0}
+        $result.HubPageVerified=$true
         SelectPage '设置'
         SelectSettingsTab '音频'
         WaitFor { $null -ne (Element 'CableList') } 'Audio settings tab did not open'
@@ -183,6 +222,7 @@ try {
         $mode=(Element 'AppearanceMode').GetCurrentPattern([Windows.Automation.SelectionPattern]::Pattern)
         Assert ($mode.Current.GetSelection()[0].Current.Name -eq '深色') 'Saved theme did not load'
         foreach($wanted in '浅色','深色','跟随系统','深色','浅色','深色'){
+            WaitFor { $null -ne (Element 'AppearanceMode') } 'Theme picker did not return after updating appearance'
             $combo=Element 'AppearanceMode'
             $combo.GetCurrentPattern([Windows.Automation.ExpandCollapsePattern]::Pattern).Expand()
             WaitFor { $null -ne (ByName $combo $wanted) } "Missing theme choice $wanted"

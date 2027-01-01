@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "upstream": {
+    "repository": "https://github.com/Ding-Kyoma/AirFlash",
+    "fetchUrl": "https://github.com/Ding-Kyoma/AirFlash.git",
+    "baselineTag": "v0.2.11",
+    "baselineCommit": "c046a7d43f5be4306ded1e38cd906c9b6438c4a5",
+    "baselineTagsPointingAtCommit": [
+      "v0.2.11",
+      "reserved/0.2.11"
+    ],
+    "baselineCommitSummary": "merge: sync HomePod device volume",
+    "baselineCommitDate": "2026-09-21T01:45:09-04:00",
+    "observedMainCommit": "1070337ea14fdeda52329ab6cadcb1af1825790a",
+    "observedAt": "2027-01-01"
+  },
+  "lineage": {
+    "isGithubFork": false,
+    "sharesGitHistory": false,
+    "summary": "AirToss audio core and Rust engine derive from AirFlash v0.2.11 WindowsMaster custom branch, imported into an independent root commit.",
+    "localRootCommit": "29a1c58907b88dfdbddb7ae478b4292b5aa6e77c",
+    "localRootCommitSummary": "chore: initialize WinPod baseline with backup script",
+    "localBaselineBranch": "WindowsMaster customization branch of AirFlash v0.2.11",
+    "notes": "Current repository has an independent root history (no shared git ancestors with upstream). Commit 322f49f does not exist as an object in this repository; verified root commit is 29a1c58907b88dfdbddb7ae478b4292b5aa6e77c."
+  },
+  "backportPolicy": {
+    "convention": "Backport commits include trailer: Upstream-Ref: https://github.com/Ding-Kyoma/AirFlash/commit/<full-40-char-sha>",
+    "reviewMethod": "Review read-only diffs via scripts/Review-Upstream.ps1 (temporary mirror fetch, no checkout). Do not merge upstream branches wholesale (unrelated git histories).",
+    "backportedCommits": [],
+    "note": "Baseline imported from AirFlash v0.2.11 WindowsMaster customization branch. Append {upstreamCommit, subject, localCommit} entries to backportedCommits for future manual backports."
+  },
+  "intentionallyNotBackported": [
+    {
+      "area": "Upstream multi-room UI and multi-group room features (e.g. upstream branch codex/native-stereo-multi-room)",
+      "reason": "AirToss engine StreamOptions::validate enforces peers.len() <= 2 ('stream supports one device or one stereo pair' in Engine/src/session.rs): at most 1 speaker or 1 stereo pair, not 3+ multi-room groups. Upstream multi-room UI assumptions are intentionally not backported."
+    }
+  ],
+  "reviewCandidates": [
+    {
+      "upstreamCommit": "059a6b6a1fb563b55f31a3072966bbafe0637059",
+      "subject": "fix(discovery): discover non-ASCII AirPlay receivers from DNS-SD browse records (#58)",
+      "topic": "non-ASCII mDNS discovery"
+    },
+    {
+      "upstreamCommit": "e1b2354d8098b2ee5f63dc73e66fa2d4f2aa547a",
+      "subject": "fix(session): wait for receiver release before automatic restart",
+      "topic": "session release before auto-restart"
+    },
+    {
+      "upstreamCommit": "7c686f286253fd5e6b8229e8571d063b81d1581d",
+      "subject": "fix(session): allow a slow GET /info retry for single receivers",
+      "topic": "slow /info GET retry"
+    }
+  ]
+}

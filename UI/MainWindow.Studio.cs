@@ -1,3 +1,4 @@
+using AirToss.Core;
 using System.IO;
 using System.Text.Json;
 using Microsoft.UI;
@@ -27,9 +28,9 @@ public sealed partial class MainWindow
     double[] bands = new double[10];
     readonly Slider[] simple = new Slider[3], detail = new Slider[11];
     readonly TextBlock[] detailValues = new TextBlock[11];
-    static readonly string[] groups = ["低音", "人声", "高音"];
+    static string[] groups => [L.Z("低音"), L.Z("人声"), L.Z("高音")];
     static readonly int[][] indexes = [[0, 1, 2], [3, 4, 5, 6], [7, 8, 9]];
-    static readonly string[] presetNames = ["平直", "低音增强", "人声突出", "明亮高音", "柔和高音", "低音收敛"];
+    static string[] presetNames => [L.Z("平直"), L.Z("低音增强"), L.Z("人声突出"), L.Z("明亮高音"), L.Z("柔和高音"), L.Z("低音收敛")];
     static readonly double[][] curves =
     [
         new double[10],
@@ -68,7 +69,7 @@ public sealed partial class MainWindow
             simple[i] = slider;
         }
 
-        string[] labels = ["前置", "32", "64", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
+        string[] labels = [L.Z("前置"), "32", "64", "125", "250", "500", "1k", "2k", "4k", "8k", "16k"];
         for (int i = 0; i < labels.Length; i++)
         {
             int k = i;
@@ -84,7 +85,7 @@ public sealed partial class MainWindow
                 HorizontalAlignment = HorizontalAlignment.Center
             };
             SliderWheelHelper.Attach(slider, .5);
-            AutomationProperties.SetName(slider, i == 0 ? "前置增益" : labels[i] + " Hz");
+            AutomationProperties.SetName(slider, i == 0 ? L.Z("前置增益") : labels[i] + " Hz");
             var name = new TextBlock { Text = labels[i], FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center };
             detailValues[i] = new TextBlock
             {
@@ -189,7 +190,7 @@ public sealed partial class MainWindow
 
     void BuildMixControls()
     {
-        string[] outputs = ["跟随系统", "HomePod", "电脑扬声器"];
+        string[] outputs = [L.Z("跟随系统"), L.Z("HomePod 总线"), L.Z("电脑扬声器")];
         string[] ids = ["default", "homepod", "speaker"];
         for (int i = 0; i < outputs.Length; i++)
         {
@@ -202,7 +203,7 @@ public sealed partial class MainWindow
         }
         for (int i = 0; i < 5; i++)
         {
-            QuickChoice(LevelShortcuts, i == 0 ? "静音" : $"{i * 25}%", i * 25, 0, i, (sender, _) =>
+            QuickChoice(LevelShortcuts, i == 0 ? L.Z("静音") : $"{i * 25}%", i * 25, 0, i, (sender, _) =>
             {
                 AppLevel.Value = (int)((ToggleButton)sender).Tag;
                 UpdateQuickChoices();
@@ -266,22 +267,56 @@ public sealed partial class MainWindow
         }
     }
 
+    string? StudioRouteWarningText()
+    {
+        if (studio == null) return null;
+        if (studio.DirectSpeakerConflict || studio.RouteWarning == "direct-speaker-captured")
+        {
+            return L.Z("直连采集中，“电脑扬声器”与当前被采集扬声器是同一设备，路由不会产生本地独立外放。请改用另一输出设备，或开启虚拟声卡模式。");
+        }
+        if (!string.IsNullOrEmpty(studio.RouteWarning))
+        {
+            return studio.RouteWarning == "route-update-failed"
+                ? L.Z("路由规则更新失败，部分应用可能仍沿用原输出路由，请刷新后重试。")
+                : L.Z("路由提示：{0}", studio.RouteWarning);
+        }
+        return null;
+    }
+
+    void UpdateStudioRouteWarning()
+    {
+        if (ErrorBar == null) return;
+        string? warning = StudioRouteWarningText();
+        if (shownStudioRouteWarning != null && shownStudioRouteWarning != warning)
+        {
+            ClearWarning(shownStudioRouteWarning);
+        }
+        if (warning != null)
+        {
+            ShowError(warning, InfoBarSeverity.Warning);
+        }
+        shownStudioRouteWarning = warning;
+    }
+
     void ShowRouteStatus(MixerApp app)
     {
         var rule = AppliedRule(app);
-        string actual = studio!.Outputs.FirstOrDefault(o => o.Id == app.Actual)?.Name ?? "未知设备";
+        string actual = studio!.Outputs.FirstOrDefault(o => o.Id == app.Actual)?.Name ?? L.Z("未知设备");
         string eq = !rule.Eq.Enabled
-            ? "均衡器已关闭"
+            ? L.Z("均衡器已关闭")
             : !rule.Eq.HasEffect
-                ? "均衡器平直"
+                ? L.Z("均衡器平直")
                 : studio.Auxiliary == null
-                    ? "缺少独立虚拟均衡通道（需安装第二套虚拟声卡如 Hi-Fi Cable，或在设置中改用免虚拟声卡直连）"
+                    ? L.Z("缺少独立虚拟均衡通道（需安装第二套虚拟声卡如 Hi-Fi Cable，或在设置中改用免虚拟声卡直连）")
                     : !app.Active
-                        ? "均衡器已启用"
+                        ? L.Z("均衡器已启用")
                         : app.Actual == studio.Auxiliary
-                            ? "均衡器已接入处理端点"
-                            : "等待程序切换到均衡器端点";
-        EqHint.Text = $"{(app.Active ? "正在输出到 " + actual : "程序暂时无声")}  ·  {eq}";
+                            ? L.Z("均衡器已接入处理端点")
+                            : L.Z("等待程序切换到均衡器端点");
+        string routeState = app.Active ? L.Z("正在输出到 {0}", actual) : L.Z("程序暂时无声");
+        string? routeWarning = StudioRouteWarningText();
+        EqHint.TextWrapping = TextWrapping.Wrap;
+        EqHint.Text = $"{routeState}  ·  {eq}" + (routeWarning != null ? "\n" + routeWarning : "");
     }
 
     void UpdateMixActions()
@@ -295,18 +330,19 @@ public sealed partial class MainWindow
         bool busy = key != null && (sendingApp == key || queuedRules.ContainsKey(key));
         ApplyMix.Visibility = DiscardMix.Visibility = !live || failed ? Visibility.Visible : Visibility.Collapsed;
         ApplyMix.IsEnabled = DiscardMix.IsEnabled = pending && !busy;
-        ApplyMix.Content = failed ? "重试" : "应用";
+        ApplyMix.Content = failed ? L.Z("重试") : L.Z("应用");
         RouteFeedback.Text = key == null
-            ? "选择程序后即可调整"
+            ? AppList.PlaceholderText
             : busy
-                ? "正在应用…"
+                ? L.Z("正在应用…")
                 : failed
-                    ? "应用失败，可重试或撤销修改"
+                    ? L.Z("应用失败，可重试或撤销修改")
                     : pending
-                        ? "有未应用的修改"
+                        ? L.Z("有未应用的修改")
                         : live
-                            ? "修改会即时生效"
-                            : "修改后点击「应用」";
+                            ? L.Z("修改会即时生效")
+                            : L.Z("修改后点击「应用」");
+        UpdateStudioRouteWarning();
     }
 
     void MixModeClick(object sender, RoutedEventArgs e)
@@ -322,7 +358,7 @@ public sealed partial class MainWindow
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
-                ShowError("无法保存生效方式。");
+                ShowError(L.Z("无法保存生效方式。"));
                 UpdateMixActions();
                 return;
             }
@@ -422,11 +458,17 @@ public sealed partial class MainWindow
     }
 
     Task<Reply>? readingStudio;
-    const string MixerWarning = "音频设备暂时没有响应，点击刷新可重新读取。";
+    static string MixerWarning => L.Z("音频设备暂时没有响应，点击刷新可重新读取。");
+    string? shownStudioRouteWarning;
 
     async Task LoadStudio()
     {
         int ticket = ++loadSerial;
+        if (studio == null)
+        {
+            ShowMixerPlaceholder(L.Z("正在载入混音台"), L.Z("正在读取应用音频会话和输出设备。"),
+                L.Z("正在读取程序…"));
+        }
         try
         {
             if (readingStudio is not { IsCompleted: false }) readingStudio = Wire.Send(new("studio"));
@@ -434,17 +476,17 @@ public sealed partial class MainWindow
             if (closed || ticket != loadSerial) return;
             if (reply.Studio is not { } data)
             {
-                ShowError(reply.Error ?? "暂时无法读取音频设备。");
+                StudioLoadFailed(reply.Error ?? L.Z("暂时无法读取音频设备。"));
                 return;
             }
             ClearWarning(MixerWarning);
-            ClearWarning("托盘未能及时确认操作，请刷新查看当前设置。");
+            ClearWarning(L.Z("托盘未能及时确认操作，请刷新查看当前设置。"));
             studio = data;
             var old = (AppList.SelectedItem as MixerApp)?.Key;
             painting = true;
             var cableChoices = new List<OutputDevice>
             {
-                new(StudioSettings.DirectCableMode, "免虚拟声卡直连（静音本地扬声器）", true, false, false)
+                new(StudioSettings.DirectCableMode, L.Z("免虚拟声卡直连（静音本地扬声器）"), true, false, false)
             };
             cableChoices.AddRange(data.Outputs.Where(x => x.Cable && !x.Auxiliary));
             CableList.ItemsSource = cableChoices;
@@ -458,16 +500,38 @@ public sealed partial class MainWindow
         }
         catch (Exception e) when (e is TimeoutException or OperationCanceledException or IOException)
         {
-            if (!closed && ticket == loadSerial) ShowError(MixerWarning);
+            if (!closed && ticket == loadSerial) StudioLoadFailed(MixerWarning);
         }
         catch (Exception e)
         {
-            if (!closed && ticket == loadSerial) ShowError(e.Message);
+            if (!closed && ticket == loadSerial) ShowExceptionError("LoadStudio", e, MixerWarning);
         }
         finally
         {
             if (ticket == loadSerial) painting = false;
         }
+    }
+
+    void StudioLoadFailed(string message)
+    {
+        if (studio == null)
+        {
+            ShowMixerPlaceholder(L.Z("暂时无法载入混音台"), L.Z("点击右上角的刷新按钮重试。"),
+                L.Z("读取失败，可刷新重试"));
+        }
+        ShowError(message);
+    }
+
+    void ShowMixerPlaceholder(string title, string details, string prompt)
+    {
+        MixerPlaceholderTitle.Text = title;
+        MixerPlaceholderDetails.Text = details;
+        AppList.PlaceholderText = prompt;
+        AppList.IsEnabled = false;
+        EqHint.Text = prompt;
+        RuleEditor.Visibility = Visibility.Collapsed;
+        MixerEmptyCard.Visibility = Visibility.Visible;
+        UpdateMixActions();
     }
 
     async void RefreshStudioClick(object sender, RoutedEventArgs e) => await LoadStudio();
@@ -481,20 +545,21 @@ public sealed partial class MainWindow
     {
         if (studio == null) return;
         var app = AppList.SelectedItem as MixerApp;
-        MixerEmptyCard.Visibility = app == null ? Visibility.Visible : Visibility.Collapsed;
-        RuleEditor.Visibility = app == null ? Visibility.Collapsed : Visibility.Visible;
         if (app == null)
         {
-            EqHint.Text = "让程序播放声音后刷新。";
-            UpdateMixActions();
+            ShowMixerPlaceholder(L.Z("当前没有发声的程序"),
+                L.Z("让播放器或浏览器开始播放声音，再点击右上角刷新。"), L.Z("让程序播放声音后刷新"));
+            AppList.IsEnabled = studio.Apps.Length > 0;
             return;
         }
         var rule = mixDrafts.GetValueOrDefault(app.Key) ?? AppliedRule(app);
         var choices = new List<Choice>
         {
-            new("default", "跟随 Windows 默认输出"),
-            new("homepod", "HomePod · 断开时使用扬声器"),
-            new("speaker", "电脑扬声器")
+            new("default", L.Z("跟随 Windows 默认输出")),
+            new("homepod", L.Z("HomePod 采集总线（断开时用扬声器）")),
+            new("speaker", studio.DirectSpeakerConflict || studio.RouteWarning == "direct-speaker-captured"
+                ? L.Z("电脑扬声器（与直连采集冲突）")
+                : L.Z("电脑扬声器"))
         };
         choices.AddRange(studio.Outputs.Where(d => !d.Auxiliary).Select(d => new Choice(d.Id, d.Name)));
         painting = true;
@@ -513,6 +578,9 @@ public sealed partial class MainWindow
         UpdateQuickChoices();
         UpdateMixActions();
         ShowRouteStatus(app);
+        AppList.IsEnabled = true;
+        MixerEmptyCard.Visibility = Visibility.Collapsed;
+        RuleEditor.Visibility = Visibility.Visible;
     }
 
     void AppVolumeLabel(object sender, RangeBaseValueChangedEventArgs e)
@@ -571,8 +639,8 @@ public sealed partial class MainWindow
             {
                 button.IsChecked = (int)button.Tag == index;
             }
-            EqPresetLabel.Text = index < 0 ? "自定义曲线" : "音色预设";
-            HeadroomNote.Text = $"前置增益 {Db(preamp)}" + (preamp + bands.Max() > 0 ? " · 频段提升较大时可能失真" : "");
+            EqPresetLabel.Text = index < 0 ? L.Z("自定义曲线") : L.Z("音色预设");
+            HeadroomNote.Text = L.Z("前置增益 {0}", Db(preamp)) + (preamp + bands.Max() > 0 ? L.Z(" · 频段提升较大时可能失真") : "");
         }
         finally
         {
@@ -769,7 +837,7 @@ public sealed partial class MainWindow
     void RecordShortcut(object sender, RoutedEventArgs e)
     {
         recording = (Button)sender;
-        recording.Content = "按下组合键…";
+        recording.Content = L.Z("按下组合键…");
         recording.Focus(FocusState.Programmatic);
     }
 

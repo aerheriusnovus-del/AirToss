@@ -7,7 +7,7 @@ namespace AirToss.Core;
 
 public interface IEngineConnection : IAsyncDisposable
 {
-    Task SendAsync(string session, string command, object? parameters, CancellationToken cancellation);
+    Task SendAsync(string session, string command, object? parameters, CancellationToken cancellation, string? commandId = null);
     ValueTask<JsonElement?> ReadAsync(CancellationToken cancellation);
 }
 
@@ -156,13 +156,15 @@ public sealed class WarmEngineFactory(
     private sealed class LeasedEngineConnection(WarmEngineFactory owner, ProcessEngineConnection inner) : IEngineConnection
     {
         private int _released;
+        private int _streamUsed;
         private volatile bool _faulted;
 
-        public async Task SendAsync(string session, string command, object? parameters, CancellationToken cancellation)
+        public async Task SendAsync(string session, string command, object? parameters, CancellationToken cancellation, string? commandId = null)
         {
+            if (command is "start" or "pair") Interlocked.Exchange(ref _streamUsed, 1);
             try
             {
-                await inner.SendAsync(session, command, parameters, cancellation).ConfigureAwait(false);
+                await inner.SendAsync(session, command, parameters, cancellation, commandId).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -176,6 +178,8 @@ public sealed class WarmEngineFactory(
             try
             {
                 var item = await inner.ReadAsync(cancellation).ConfigureAwait(false);
+                if (item is { } value && value.ValueKind == JsonValueKind.Object && value.TryGetProperty("event", out var ev) && ev.GetString() == "streaming")
+                    Interlocked.Exchange(ref _streamUsed, 1);
                 if (item is null)
                 {
                     _faulted = true;
@@ -195,7 +199,8 @@ public sealed class WarmEngineFactory(
             {
                 return ValueTask.CompletedTask;
             }
-            return owner.ReleaseAsync(inner, !_faulted && inner.IsHealthy);
+            // Never return a process that already ran a stream to the warm pool: its teardown may still block stdin.
+            return owner.ReleaseAsync(inner, !_faulted && Volatile.Read(ref _streamUsed) == 0 && inner.IsHealthy);
         }
     }
 }
@@ -297,21 +302,22 @@ public sealed class ProcessEngineConnection : IEngineConnection
                 _log?.Invoke(line);
             }
         }
-        catch (IOException)
+        catch (Exception error) when (error is IOException or ObjectDisposedException or OperationCanceledException or InvalidOperationException)
         {
         }
     }
 
-    public async Task SendAsync(string session, string command, object? parameters, CancellationToken cancellation)
+    public async Task SendAsync(string session, string command, object? parameters, CancellationToken cancellation, string? commandId = null)
     {
         var request = JsonSerializer.Serialize(new
         {
             version = 1,
-            id = Guid.NewGuid().ToString("N"),
+            id = string.IsNullOrWhiteSpace(commandId) ? Guid.NewGuid().ToString("N") : commandId,
             session_id = session,
             command,
             @params = parameters ?? new { }
         });
+        if (!IsHealthy) throw new IOException(L.Get("The audio engine exited."));
         await _writer.WaitAsync(cancellation).ConfigureAwait(false);
         try
         {
@@ -347,27 +353,34 @@ public sealed class ProcessEngineConnection : IEngineConnection
     {
         try
         {
-            try
+            try { _process.StandardInput.Close(); }
+            catch (Exception) { }
+
+            using var initialTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            bool exited = false;
+            try { await _process.WaitForExitAsync(initialTimeout.Token).ConfigureAwait(false); exited = true; }
+            catch (OperationCanceledException) { }
+            catch (InvalidOperationException) { exited = true; }
+
+            if (!exited)
             {
-                _process.StandardInput.Close();
-            }
-            catch (ObjectDisposedException)
-            {
-            }
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
-            try
-            {
-                await _process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException)
-            {
-                if (!_process.HasExited)
+                try
                 {
-                    _process.Kill(true);
+                    if (!_process.HasExited) _process.Kill(entireProcessTree: true);
                 }
-                await _process.WaitForExitAsync().ConfigureAwait(false);
+                catch (Exception killError) when (killError is InvalidOperationException or System.ComponentModel.Win32Exception or NotSupportedException) { }
+                using var killTimeout = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+                try { await _process.WaitForExitAsync(killTimeout.Token).ConfigureAwait(false); }
+                catch (Exception) { }
             }
-            await Task.WhenAll(_stdout, _stderr).ConfigureAwait(false);
+
+            try
+            {
+                var pumps = Task.WhenAll(_stdout, _stderr);
+                await Task.WhenAny(pumps, Task.Delay(TimeSpan.FromSeconds(1.5))).ConfigureAwait(false);
+                if (pumps.IsCompleted) await pumps.ConfigureAwait(false);
+            }
+            catch (Exception) { }
         }
         finally
         {

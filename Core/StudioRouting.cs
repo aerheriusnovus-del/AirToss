@@ -1,6 +1,11 @@
 namespace AirToss.Core;
 
-public sealed record AudioDeviceCandidate(string Id, string FriendlyName, string DriverName);
+public sealed record AudioDeviceCandidate(
+    string Id,
+    string FriendlyName,
+    string DriverName,
+    string? DriverService = null,
+    int FormFactor = 0);
 
 public sealed record ClassifiedOutput(
     string Id,
@@ -9,7 +14,25 @@ public sealed record ClassifiedOutput(
     bool IsAuxiliary,
     bool IsSpeaker,
     bool Is16Ch,
-    string DriverName = "");
+    string DriverName = "",
+    string? DriverService = null,
+    int FormFactor = 0);
+
+public sealed record RouteContext(
+    string? DefaultEndpointId,
+    string? CaptureOutputId,
+    string CableId,
+    string SpeakerId,
+    bool Connected,
+    bool DirectMode);
+
+public sealed record RouteResolution(
+    string? RouteEndpointCommand,
+    string EffectiveDestinationId,
+    bool IsAudibleLocally,
+    bool IsCapturedToHomePod,
+    string? WarningOrErrorCode = null,
+    bool ShouldApply = true);
 
 public sealed record SelectedEndpoints(string Cable, string Speaker, string? Aux, bool DirectMode);
 
@@ -21,6 +44,14 @@ public static class StudioRouting
         !string.IsNullOrEmpty(driverName) &&
         driverName.Contains("VB-Audio", StringComparison.OrdinalIgnoreCase) &&
         driverName.Contains("Cable", StringComparison.OrdinalIgnoreCase);
+
+    public static bool IsVirtualCableService(string? serviceName) =>
+        !string.IsNullOrWhiteSpace(serviceName) &&
+        (serviceName.StartsWith("VBAudio", StringComparison.OrdinalIgnoreCase) ||
+         serviceName.StartsWith("VB-Audio", StringComparison.OrdinalIgnoreCase));
+
+    public static bool IsVirtualCableHardware(string? friendlyName, string? driverDescription, string? serviceName) =>
+        IsVirtualCableDriver(driverDescription) || IsVirtualCableDriver(friendlyName) || IsVirtualCableService(serviceName);
 
     /// <summary>Returns true if two endpoints share the same endpoint ID or the same VB-Audio virtual cable driver wave pin.</summary>
     public static bool Conflicts(ClassifiedOutput? left, ClassifiedOutput? right)
@@ -35,14 +66,17 @@ public static class StudioRouting
 
     public static ClassifiedOutput Classify(AudioDeviceCandidate device)
     {
-        bool isVirtualCable = IsVirtualCableDriver(device.DriverName);
-        bool isHiFi = device.DriverName.Contains("Hi-Fi Cable", StringComparison.OrdinalIgnoreCase);
+        bool isVirtualCable = IsVirtualCableHardware(device.FriendlyName, device.DriverName, device.DriverService);
+        string driverIdentity = !string.IsNullOrWhiteSpace(device.DriverService) ? device.DriverService! : device.DriverName;
+        bool isHiFi = driverIdentity.Contains("Hi-Fi Cable", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(device.DriverService, "VBAudioHFVAIO", StringComparison.OrdinalIgnoreCase) ||
+            device.DriverName.Contains("Hi-Fi Cable", StringComparison.OrdinalIgnoreCase);
         bool is16Ch = isVirtualCable && !isHiFi && device.FriendlyName.Contains("16ch", StringComparison.OrdinalIgnoreCase);
         bool isAuxiliary = is16Ch || isHiFi;
-        bool isSpeaker = !isVirtualCable &&
-            (device.FriendlyName.Contains("扬声器") ||
-             device.FriendlyName.Contains("Speaker", StringComparison.OrdinalIgnoreCase));
-        return new ClassifiedOutput(device.Id, device.FriendlyName, isVirtualCable, isAuxiliary, isSpeaker, is16Ch, device.DriverName);
+        bool nameLooksSpeaker = device.FriendlyName.Contains("扬声器") ||
+            device.FriendlyName.Contains("Speaker", StringComparison.OrdinalIgnoreCase);
+        bool isSpeaker = !isVirtualCable && (device.FormFactor == 1 || device.FormFactor == 0 && nameLooksSpeaker);
+        return new ClassifiedOutput(device.Id, device.FriendlyName, isVirtualCable, isAuxiliary, isSpeaker, is16Ch, driverIdentity, device.DriverService, device.FormFactor);
     }
 
     public static SelectedEndpoints SelectEndpoints(
@@ -155,5 +189,49 @@ public static class StudioRouting
             .ThenByDescending(d => d.IsAuxiliary)
             .Select(d => d.Id)
             .FirstOrDefault();
+    }
+
+    public static RouteResolution ResolveAppRoute(string requestedTarget, RouteContext context)
+    {
+        requestedTarget = string.IsNullOrWhiteSpace(requestedTarget) ? "default" : requestedTarget;
+        switch (requestedTarget.ToLowerInvariant())
+        {
+            case "default":
+                {
+                    string dest = context.DefaultEndpointId ?? context.SpeakerId;
+                    bool captured = context.Connected && context.CaptureOutputId is { Length: > 0 } cap && dest == cap;
+                    bool local = !(context.CableId.Length > 0 && dest == context.CableId) && !(context.DirectMode && captured);
+                    return new RouteResolution("", dest, local, captured, null, true);
+                }
+            case "speaker":
+                {
+                    string dest = context.SpeakerId;
+                    if (context.DirectMode && dest.Length > 0 && dest == context.CaptureOutputId)
+                    {
+                        return new RouteResolution(null, dest, IsAudibleLocally: false, IsCapturedToHomePod: true,
+                            "direct-speaker-captured", ShouldApply: false);
+                    }
+                    bool capturedBus = context.CableId.Length > 0 && dest == context.CableId;
+                    bool captured = context.Connected && (dest == context.CaptureOutputId || capturedBus);
+                    return new RouteResolution(dest, dest, !captured && !capturedBus, captured && context.DirectMode, null, true);
+                }
+            case "homepod":
+                {
+                    string dest = !context.Connected
+                        ? context.SpeakerId
+                        : context.DirectMode
+                            ? context.CaptureOutputId ?? context.SpeakerId
+                            : context.CableId.Length > 0 ? context.CableId : context.CaptureOutputId ?? context.SpeakerId;
+                    return new RouteResolution(dest, dest, IsAudibleLocally: !context.Connected, context.Connected, null, true);
+                }
+            default:
+                {
+                    string dest = requestedTarget;
+                    bool cableBus = context.CableId.Length > 0 && dest == context.CableId;
+                    bool captured = context.Connected && (dest == context.CaptureOutputId || cableBus);
+                    bool local = !cableBus && !(context.DirectMode && captured);
+                    return new RouteResolution(dest, dest, local, captured, null, true);
+                }
+        }
     }
 }

@@ -47,17 +47,7 @@ internal sealed record AppearancePreferences
 
     public void Save()
     {
-        Directory.CreateDirectory(Wire.Profile);
-        string temporary = FilePath + "." + Guid.NewGuid().ToString("N") + ".tmp";
-        try
-        {
-            File.WriteAllText(temporary, JsonSerializer.Serialize(this));
-            File.Move(temporary, FilePath, true);
-        }
-        finally
-        {
-            if (File.Exists(temporary)) File.Delete(temporary);
-        }
+        AirToss.Core.AtomicFile.WriteAllText(FilePath, JsonSerializer.Serialize(this));
     }
 }
 

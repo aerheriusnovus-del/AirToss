@@ -1,6 +1,6 @@
 //! Session health and bounded media recovery, shared by production and localhost tests.
 use crate::{
-    media_retry::{MediaRetry, RetryResult, transient},
+    media_retry::{MediaRetry, RetryResult, retransmit_transient, transient},
     crypto::derive,
     rtp::{self, FRAMES, Packetizer, Retransmit},
     rtsp::{Cancellation, Connection, WireError},
@@ -9,7 +9,7 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
-    collections::VecDeque,
+    collections::{HashSet, VecDeque},
     net::{SocketAddr, UdpSocket},
     sync::{Arc, Mutex},
     thread::{self, JoinHandle},
@@ -88,6 +88,47 @@ mod udp_opts {
 mod udp_opts {
     use std::net::UdpSocket;
     pub(super) fn tune_udp_buffers(_socket: &UdpSocket, _send_bytes: i32, _recv_bytes: i32) {}
+}
+
+#[cfg(windows)]
+pub fn disable_udp_connreset(socket: &UdpSocket) -> bool {
+    use std::{os::windows::io::AsRawSocket, ptr};
+    const SIO_UDP_CONNRESET: u32 = 0x9800_000C;
+    #[link(name = "ws2_32")]
+    unsafe extern "system" {
+        fn WSAIoctl(
+            s: usize,
+            dwIoControlCode: u32,
+            lpvInBuffer: *const core::ffi::c_void,
+            cbInBuffer: u32,
+            lpvOutBuffer: *mut core::ffi::c_void,
+            cbOutBuffer: u32,
+            lpcbBytesReturned: *mut u32,
+            lpOverlapped: *mut core::ffi::c_void,
+            lpCompletionRoutine: *mut core::ffi::c_void,
+        ) -> i32;
+    }
+    let disabled: u32 = 0;
+    let mut returned: u32 = 0;
+    let rc = unsafe {
+        WSAIoctl(
+            socket.as_raw_socket() as usize,
+            SIO_UDP_CONNRESET,
+            (&disabled as *const u32).cast(),
+            std::mem::size_of::<u32>() as u32,
+            ptr::null_mut(),
+            0,
+            &mut returned,
+            ptr::null_mut(),
+            ptr::null_mut(),
+        )
+    };
+    rc == 0
+}
+
+#[cfg(not(windows))]
+pub fn disable_udp_connreset(_socket: &UdpSocket) -> bool {
+    true
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -180,6 +221,7 @@ pub struct HealthSnapshot {
     pub feedback_failures: u64,
     pub feedback_rtt_ms: Option<f64>,
     pub feedback_delayed: bool,
+    pub feedback_rtt_seq: u64,
 }
 #[derive(Default)]
 struct HealthState {
@@ -393,6 +435,7 @@ fn feedback_loop(
                 let mut s = health.0.lock().unwrap();
                 s.metrics.feedback_successes += 1;
                 s.metrics.feedback_rtt_ms = Some(started.elapsed().as_secs_f64() * 1000.0);
+                s.metrics.feedback_rtt_seq += 1;
                 let recovered = s.metrics.feedback_delayed;
                 s.metrics.feedback_delayed = false;
                 recovered
@@ -480,6 +523,7 @@ pub struct MediaTransport {
     control: UdpSocket,
     remote: SocketAddr,
     pending: VecDeque<(u16, SocketAddr)>,
+    pending_set: HashSet<(u16, SocketAddr)>,
     media_retry: MediaRetry,
     latency: Duration,
     estimated: bool,
@@ -500,6 +544,8 @@ impl MediaTransport {
         control.set_nonblocking(true)?;
         udp_opts::tune_udp_buffers(&audio, AUDIO_UDP_SNDBUF_BYTES, AUDIO_UDP_RCVBUF_BYTES);
         udp_opts::tune_udp_buffers(&control, CONTROL_UDP_BUF_BYTES, CONTROL_UDP_BUF_BYTES);
+        disable_udp_connreset(&audio);
+        disable_udp_connreset(&control);
         Ok(Self {
             packetizer,
             metrics: MediaMetrics::default(),
@@ -507,6 +553,7 @@ impl MediaTransport {
             control,
             remote,
             pending: VecDeque::new(),
+            pending_set: HashSet::new(),
             media_retry: MediaRetry::default(),
             latency: Duration::from_millis(150),
             estimated: true,
@@ -522,11 +569,15 @@ impl MediaTransport {
         self.estimated = estimated;
         self.packetizer.configure_latency(latency);
     }
+    pub fn receiver_latency_ms(&self) -> f64 {
+        self.latency.as_secs_f64() * 1000.0
+    }
     pub fn control_port(&self) -> Result<u16> {
         Ok(self.control.local_addr()?.port())
     }
     pub fn connect_audio(&mut self, address: SocketAddr) -> Result<()> {
         self.audio.connect(address)?;
+        disable_udp_connreset(&self.audio);
         self._audio_qos = crate::net_qos::attach_connected_udp(
             &self.audio,
             crate::net_qos::TrafficClass::AudioVideo,
@@ -672,8 +723,13 @@ impl MediaTransport {
             self.metrics.retransmit_queue_drops +=
                 usize::from(count).saturating_sub(accepted) as u64;
             for i in 0..accepted {
+                if i % 8 == 0 && Instant::now() >= until {
+                    break;
+                }
                 let request = (start.wrapping_add(i as u16), addr);
-                if !self.pending.contains(&request) { self.pending.push_back(request); }
+                if self.pending_set.insert(request) {
+                    self.pending.push_back(request);
+                }
             }
         }
         for _ in 0..MAX_RESENDS {
@@ -684,14 +740,16 @@ impl MediaTransport {
             let Some((seq, addr)) = self.pending.pop_front() else {
                 break;
             };
+            self.pending_set.remove(&(seq, addr));
             match self.packetizer.retransmit_packet(seq, now) {
                 Retransmit::Packet(packet) => {
                     match self.control.send_to(&packet, addr) {
                         Ok(_) => self.metrics.retransmits_sent += 1,
                         Err(error) => {
                             self.metrics.retransmit_send_errors += 1;
-                            if transient(&error) {
+                            if retransmit_transient(&error) {
                                 // Re-check packet expiry on the next service pass.
+                                self.pending_set.insert((seq, addr));
                                 self.pending.push_front((seq, addr));
                                 break;
                             }
@@ -803,5 +861,71 @@ mod schedule_tests {
         assert!(audio_rcv >= AUDIO_UDP_RCVBUF_BYTES, "audio SO_RCVBUF={audio_rcv}");
         assert!(ctrl_snd >= CONTROL_UDP_BUF_BYTES, "ctrl SO_SNDBUF={ctrl_snd}");
         assert!(ctrl_rcv >= CONTROL_UDP_BUF_BYTES, "ctrl SO_RCVBUF={ctrl_rcv}");
+    }
+
+    #[test]
+    fn connreset_helper_keeps_udp_socket_usable() {
+        let a = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let b = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let ok = disable_udp_connreset(&a);
+        if cfg!(windows) {
+            assert!(ok, "SIO_UDP_CONNRESET failed on Windows loopback");
+        }
+        a.connect(b.local_addr().unwrap()).unwrap();
+        a.send(&[1u8, 2, 3]).unwrap();
+        b.set_read_timeout(Some(Duration::from_millis(500))).unwrap();
+        let mut buf = [0u8; 8];
+        let (n, _) = b.recv_from(&mut buf).unwrap();
+        assert_eq!(n, 3);
+    }
+
+    #[test]
+    fn retransmit_pending_set_dedupes_and_stays_in_sync() {
+        let audio = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let control = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let audio_peer = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let ctrl_peer = UdpSocket::bind("127.0.0.1:0").unwrap();
+        audio.connect(audio_peer.local_addr().unwrap()).unwrap();
+        let remote = ctrl_peer.local_addr().unwrap();
+        let mut m = MediaTransport::new(
+            Packetizer::new([7; 32], 1000, 0, 1),
+            audio,
+            control,
+            remote,
+        )
+        .unwrap();
+        m.configure_latency(Duration::from_secs(2), false);
+        let health = Health::default();
+        let pcm = vec![0u8; crate::rtp::PCM_BYTES];
+        for _ in 0..20 {
+            m.send(&pcm, false, Instant::now(), Instant::now(), &health).unwrap();
+        }
+        let ctrl_addr = m.control.local_addr().unwrap();
+        let mut req = [0x80u8, 0xd5, 0, 0, 3, 232, 0, 10]; // start=1000, count=10
+        for _ in 0..16 {
+            ctrl_peer.send_to(&req, ctrl_addr).unwrap();
+        }
+        m.service_retransmits();
+        assert_eq!(m.metrics.retransmits_sent, 10, "duplicates must not queue twice");
+        assert!(m.pending.is_empty() && m.pending_set.is_empty());
+
+        req[4] = 19;
+        req[5] = 136; // start=5000 (missing from cache)
+        req[6] = 2;
+        req[7] = 88; // count=600 -> capped by MAX_PENDING=512
+        ctrl_peer.send_to(&req, ctrl_addr).unwrap();
+        m.service_retransmits();
+        assert!(m.pending.len() <= MAX_PENDING);
+        assert_eq!(m.pending.len(), m.pending_set.len());
+        assert!(m.pending.iter().all(|item| m.pending_set.contains(item)));
+        let mut passes = 0;
+        while !m.pending.is_empty() && passes < 200 {
+            m.service_retransmits();
+            assert_eq!(m.pending.len(), m.pending_set.len());
+            let seqs: HashSet<u16> = m.pending.iter().map(|(seq, _)| *seq).collect();
+            assert_eq!(seqs.len(), m.pending.len(), "duplicate seq queued in pending");
+            passes += 1;
+        }
+        assert!(m.pending.is_empty() && m.pending_set.is_empty());
     }
 }

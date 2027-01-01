@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
+using AirToss.Core;
 using Microsoft.UI;
 using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Windowing;
@@ -20,12 +21,12 @@ public sealed partial class MainWindow
 {
     static readonly (string Hex, string Label)[] Swatches =
     [
-        ("#0071EC", "苹果蓝"),
-        ("#2B5B84", "午夜靛"),
-        ("#1F7A5C", "森林绿"),
-        ("#C85A17", "暖陶橙"),
-        ("#BF3B6A", "玫瑰红"),
-        ("#6E44B8", "薰衣草紫")
+        ("#0071EC", L.Z("苹果蓝")),
+        ("#2B5B84", L.Z("午夜靛")),
+        ("#1F7A5C", L.Z("森林绿")),
+        ("#C85A17", L.Z("暖陶橙")),
+        ("#BF3B6A", L.Z("玫瑰红")),
+        ("#6E44B8", L.Z("薰衣草紫"))
     ];
 
     AppearancePreferences preferences = new();
@@ -42,7 +43,7 @@ public sealed partial class MainWindow
     void InitializeAppearance(StackPanel host)
     {
         try { preferences = AppearancePreferences.Load(); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ShowError("外观设置暂时无法读取"); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { ShowError(L.Z("外观设置暂时无法读取")); }
 
         var palette = new ResourceDictionary();
         palette.ThemeDictionaries["Light"] = lightPalette.Brushes;
@@ -53,25 +54,25 @@ public sealed partial class MainWindow
         else if (DesktopAcrylicController.IsSupported()) SystemBackdrop = new DesktopAcrylicBackdrop();
 
         host.Spacing = 6;
-        host.Children.Add(SectionTitle("主题与色彩"));
+        host.Children.Add(SectionTitle(L.Z("主题与色彩")));
 
-        themeMenu.ItemsSource = new[] { "跟随系统", "浅色", "深色" };
+        themeMenu.ItemsSource = new[] { L.Z("跟随系统"), L.Z("浅色"), L.Z("深色") };
         themeMenu.MinWidth = 128;
         themeMenu.CornerRadius = new CornerRadius(4);
-        AutomationProperties.SetName(themeMenu, "应用模式");
+        AutomationProperties.SetName(themeMenu, L.Z("应用模式"));
         AutomationProperties.SetAutomationId(themeMenu, "AppearanceMode");
 
-        accentMenu.ItemsSource = new[] { "Windows 主题色", "自定义" };
+        accentMenu.ItemsSource = new[] { L.Z("Windows 主题色"), L.Z("自定义") };
         accentMenu.MinWidth = 128;
         accentMenu.CornerRadius = new CornerRadius(4);
-        AutomationProperties.SetName(accentMenu, "主题色来源");
+        AutomationProperties.SetName(accentMenu, L.Z("主题色来源"));
         AutomationProperties.SetAutomationId(accentMenu, "AppearanceAccent");
 
         var chip = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         chip.Children.Add(accentSample);
         chip.Children.Add(accentValue);
         var pick = new Button { Content = chip, MinWidth = 128, CornerRadius = new(4) };
-        AutomationProperties.SetName(pick, "选择自定义主题色");
+        AutomationProperties.SetName(pick, L.Z("选择自定义主题色"));
         AutomationProperties.SetAutomationId(pick, "PickAccent");
         pick.Click += async (_, _) => await ChooseAccent();
 
@@ -79,23 +80,23 @@ public sealed partial class MainWindow
         customColorCard = new Border
         {
             Style = settingsCardStyle,
-            Child = PreferenceGroupRow("\uE2B1", "自定义颜色", "从调色盘或预设色板选择颜色", pick)
+            Child = PreferenceGroupRow("\uE2B1", L.Z("自定义颜色"), L.Z("从调色盘或预设色板选择颜色"), pick)
         };
         var groupStack = new StackPanel { Spacing = 4 };
         groupStack.Children.Add(new Border
         {
             Style = settingsCardStyle,
-            Child = PreferenceGroupRow("\uE793", "应用模式", "切换浅色、深色或跟随 Windows 外观", themeMenu)
+            Child = PreferenceGroupRow("\uE793", L.Z("应用模式"), L.Z("切换浅色、深色或跟随 Windows 外观"), themeMenu)
         });
         groupStack.Children.Add(new Border
         {
             Style = settingsCardStyle,
-            Child = PreferenceGroupRow("\uE790", "主题色来源", "使用系统强调色或自定义强调色", accentMenu)
+            Child = PreferenceGroupRow("\uE790", L.Z("主题色来源"), L.Z("使用系统强调色或自定义强调色"), accentMenu)
         });
         groupStack.Children.Add(customColorCard);
         host.Children.Add(groupStack);
 
-        host.Children.Add(SectionTitle("主题色板"));
+        host.Children.Add(SectionTitle(L.Z("主题色板")));
         var swatchPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
         foreach (var (hex, label) in Swatches)
         {
@@ -118,7 +119,7 @@ public sealed partial class MainWindow
                 Content = check
             };
             ToolTipService.SetToolTip(button, label);
-            AutomationProperties.SetName(button, $"主题色：{label}");
+            AutomationProperties.SetName(button, L.Z("主题色：{0}", label));
             string pickedHex = hex;
             button.Click += (_, _) => CommitAppearance(preferences with { Accent = pickedHex, CustomAccent = true });
             swatchPanel.Children.Add(button);
@@ -128,7 +129,7 @@ public sealed partial class MainWindow
         var swatchRow = new StackPanel { Spacing = 12 };
         swatchRow.Children.Add(new TextBlock
         {
-            Text = "点击色块切换自定义主题色",
+            Text = L.Z("点击色块切换自定义主题色"),
             Style = (Style)Root.Resources["Subtle"]
         });
         swatchRow.Children.Add(swatchPanel);
@@ -315,7 +316,7 @@ public sealed partial class MainWindow
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
             RefreshSystemAppearance();
-            ShowError("无法保存 AirToss 外观设置。");
+            ShowError(L.Z("无法保存 AirToss 外观设置。"));
             return false;
         }
     }
@@ -332,10 +333,10 @@ public sealed partial class MainWindow
         };
         var dialog = new ContentDialog
         {
-            Title = "选择主题色",
+            Title = L.Z("选择主题色"),
             Content = picker,
-            PrimaryButtonText = "应用",
-            CloseButtonText = "取消",
+            PrimaryButtonText = L.Z("应用"),
+            CloseButtonText = L.Z("取消"),
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = Root.XamlRoot,
             RequestedTheme = Root.RequestedTheme
@@ -348,7 +349,7 @@ public sealed partial class MainWindow
 
     string DisplayName(Device? device)
     {
-        if (device == null) return "选择音箱";
+        if (device == null) return L.Z("选择音箱");
         return preferences.Devices.GetValueOrDefault(device.Id)?.Name is { Length: > 0 } name ? name : device.Name;
     }
 
@@ -360,40 +361,25 @@ public sealed partial class MainWindow
         var product = HomePodCatalog.Resolve(device.Model);
         var saved = preferences.Devices.GetValueOrDefault(device.Id);
         var form = new StackPanel { Spacing = 12, MinWidth = 225 };
-        var name = new TextBox { Header = "AirToss 显示名称", PlaceholderText = device.Name, Text = saved?.Name ?? "", MaxLength = 64 };
+        var name = new TextBox { Header = L.Z("AirToss 显示名称"), PlaceholderText = device.Name, Text = saved?.Name ?? "", MaxLength = 64 };
         form.Children.Add(name);
 
-        var finishes = new ComboBox { Header = "机身展示颜色", HorizontalAlignment = HorizontalAlignment.Stretch };
+        var finishes = new ComboBox { Header = L.Z("机身展示颜色"), HorizontalAlignment = HorizontalAlignment.Stretch };
         int index = Array.FindIndex(product.Colors, c => c.Key == saved?.Finish);
         if (product.Colors.Length > 0)
         {
             finishes.ItemsSource = product.Colors.Select(c => c.Name).ToArray();
             finishes.SelectedIndex = Math.Max(index, 0);
-            var image = new Image { Height = 104, Stretch = Stretch.Uniform, HorizontalAlignment = HorizontalAlignment.Center };
-            int previewRequestId = 0;
-            async void Preview()
-            {
-                if (finishes.SelectedIndex >= 0 && product.ImageUri(product.Colors[finishes.SelectedIndex].Key) is { } uri)
-                {
-                    int id = ++previewRequestId;
-                    double scale = Root.XamlRoot?.RasterizationScale ?? 1.0;
-                    var source = await SpeakerImageHelper.LoadAsync(uri, 104, scale);
-                    if (id == previewRequestId) image.Source = source;
-                }
-            }
-            finishes.SelectionChanged += (_, _) => Preview();
-            Preview();
             form.Children.Add(finishes);
-            form.Children.Add(image);
         }
 
         var dialog = new ContentDialog
         {
-            Title = "编辑音箱外观",
+            Title = L.Z("编辑音箱外观"),
             Content = form,
-            PrimaryButtonText = "保存",
-            SecondaryButtonText = "恢复默认",
-            CloseButtonText = "取消",
+            PrimaryButtonText = L.Z("保存"),
+            SecondaryButtonText = L.Z("恢复默认"),
+            CloseButtonText = L.Z("取消"),
             DefaultButton = ContentDialogButton.Primary,
             XamlRoot = Root.XamlRoot,
             RequestedTheme = Root.RequestedTheme
