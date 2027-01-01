@@ -121,13 +121,14 @@ mod tests {
         let now = Instant::now();
         let mut q = MediaRetry::default();
         q.enqueue(vec![0x80, 0x60, 0x01, 0x02, 0x03], now, now + Duration::from_millis(240));
-        let err = if cfg!(windows) {
+        let make_err = || if cfg!(windows) {
             io::Error::from_raw_os_error(10055)
         } else {
             io::Error::from(io::ErrorKind::OutOfMemory)
         };
+        let err = make_err();
         assert!(transient(&err));
-        assert_eq!(q.service_one(now, |_| Err(io::Error::from_raw_os_error(err.raw_os_error().unwrap_or(10055)))), RetryResult::Blocked);
+        assert_eq!(q.service_one(now, |_| Err(make_err())), RetryResult::Blocked);
         assert_eq!(q.len(), 1);
         assert_eq!(q.service_one(now + Duration::from_millis(4), |bytes| {
             assert_eq!(bytes, &[0x80, 0x60, 0x01, 0x02, 0x03]);

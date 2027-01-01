@@ -171,16 +171,16 @@ impl HighResWaiter {
         if duration.is_zero() {
             return;
         }
-        if let Some(handle) = self.0
-            && duration >= Duration::from_micros(100)
-        {
-            let due_100ns: i64 = -((duration.as_nanos() / 100).max(1) as i64);
-            if unsafe {
-                SetWaitableTimer(handle, &due_100ns, 0, ptr::null(), ptr::null(), 0)
-            } != 0
-            {
-                let _ = unsafe { WaitForSingleObject(handle, INFINITE) };
-                return;
+        if let Some(handle) = self.0 {
+            if duration >= Duration::from_micros(100) {
+                let due_100ns: i64 = -((duration.as_nanos() / 100).max(1) as i64);
+                if unsafe {
+                    SetWaitableTimer(handle, &due_100ns, 0, ptr::null(), ptr::null(), 0)
+                } != 0
+                {
+                    let _ = unsafe { WaitForSingleObject(handle, INFINITE) };
+                    return;
+                }
             }
         }
         std::thread::sleep(duration);

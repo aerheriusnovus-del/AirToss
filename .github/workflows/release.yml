@@ -62,8 +62,10 @@ jobs:
 
       - name: Install Inno Setup 6
         run: |
-          choco install innosetup --version=6.5.4 -y --no-progress
           $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path -LiteralPath $iscc)) {
+            choco install innosetup -y --no-progress
+          }
           if (-not (Test-Path -LiteralPath $iscc)) { throw "ISCC.exe not found at $iscc" }
 
       - name: Native build, DSP and lifecycle tests
@@ -201,11 +203,17 @@ jobs:
           toolchain: 'stable'
           targets: aarch64-linux-android
 
-      - name: Setup Android SDK & NDK
-        uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
-
-      - name: Install NDK 27.2
-        run: sdkmanager "ndk;27.2.12479018"
+      - name: Install Android SDK packages (NDK 27.2)
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          if [ ! -d "$SDK" ]; then echo "Android SDK directory not found: $SDK" >&2; exit 1; fi
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+          SDKMGR="$(ls "$SDK"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -z "$SDKMGR" ]; then echo "sdkmanager not found under $SDK/cmdline-tools" >&2; exit 1; fi
+          yes | "$SDKMGR" --sdk_root="$SDK" --licenses > /dev/null || true
+          "$SDKMGR" --sdk_root="$SDK" "platforms;android-35" "build-tools;35.0.0" "ndk;27.2.12479018"
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
