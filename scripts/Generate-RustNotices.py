@@ -406,7 +406,9 @@ def main() -> int:
     data = content.encode("utf-8")
 
     if args.check:
-        if not out_path.is_file() or out_path.read_bytes() != data:
+        # Git for Windows checkouts may convert LF to CRLF; compare normalized content.
+        existing = out_path.read_bytes().replace(b"\r\n", b"\n") if out_path.is_file() else None
+        if existing != data:
             print(f"STALE or MISSING: {out_path}", file=sys.stderr)
             return 1
         print(f"OK: {out_path} up to date ({count} crates, {len(data)} bytes)")
