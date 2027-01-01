@@ -164,7 +164,7 @@ jobs:
           $zip = (Get-ChildItem dist-installer -Filter "AirToss-Portable-*.zip" | Select-Object -First 1).Name
           $cmd1 = "gh attestation verify $exe -R aerheriusnovus-del/AirToss"
           $cmd2 = "gh attestation verify $zip -R aerheriusnovus-del/AirToss"
-          $md = @("## AirToss $t released", "", "Verify SLSA build provenance:", "```", $cmd1, $cmd2, "```", "Verify SHA256: ``sha256sum -c SHA256SUMS.txt``")
+          $md = @("## AirToss $t released", "", "Verify SLSA build provenance:", '```', $cmd1, $cmd2, '```', 'Verify SHA256: ``sha256sum -c SHA256SUMS.txt``')
           $md | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Encoding utf8 -Append
 
   android:
