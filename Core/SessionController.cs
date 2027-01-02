@@ -18,7 +18,8 @@ public sealed record StreamMetrics(
     double? ReceiverLatencyMs = null,
     double? AlgorithmLatencyMs = null,
     double? EstimatedEffectiveMs = null,
-    long? CaptureDiscontinuities = null);
+    long? CaptureDiscontinuities = null,
+    double? SmoothMinMs = null);
 public sealed record SessionSnapshot(PlaybackState State, Receiver? Receiver = null, string Message = "", StreamMetrics? Metrics = null, int TargetLatency = 0, PlaybackDiagnostics? Diagnostics = null, int StreamRate = 0, DeviceVolumeState? DeviceVolume = null, string? ConnectionId = null, string? CaptureEndpointId = null, LatencyTransitionInfo? LatencyTransition = null, EngineCapabilities? EngineCapabilities = null, DelayTransitionReport? LastTransitionReport = null, long ControlRevision = 0)
 {
     public bool IsActive => State is PlaybackState.Connecting or PlaybackState.Streaming or PlaybackState.Standby or PlaybackState.Pairing;
@@ -278,8 +279,26 @@ public sealed class SessionController(IEngineFactory factory, IAudioService audi
                     connection = _connection; session = _sessionId;
                     lifetimeToken = _lifetime?.Token ?? CancellationToken.None;
                 }
-                var plan = TransitionPlanner.Plan(settings.Latency(active.Id), settings.LatencySmoothProfile, baseLatency,
+                if (old.Latency(active.Id) == settings.Latency(active.Id) && settings.LatencySmoothProfile == "instant")
+                {
+                    await ApplyLocalAudioChangesAsync(old, settings).ConfigureAwait(false);
+                    PublishCurrent(epoch);
+                    return;
+                }
+                int targetLatency = settings.Latency(active.Id);
+                var plan = TransitionPlanner.Plan(targetLatency, settings.LatencySmoothProfile, baseLatency,
                     endpointUnchanged: true, sampleRateUnchanged: true, state: Snapshot.State, caps: caps);
+                int preferredBaseLatency = settings.SessionBaseLatency(targetLatency, caps.LatencyTransitionVersion);
+                double? smoothMinMs = Snapshot.LatencyTransition?.SmoothMinMs ?? Snapshot.Metrics?.SmoothMinMs;
+                if (plan.Kind == LatencyPlanKind.Smooth && preferredBaseLatency < baseLatency &&
+                    smoothMinMs is { } minMs && targetLatency < minMs - 1.5)
+                {
+                    log?.Invoke($"Latency {targetLatency}ms is below the current smooth floor {minMs:F1}ms with base {baseLatency}ms; rebuilding with speaker base {preferredBaseLatency}ms (non-seamless).");
+                    lock (_sync) BumpControlRevisionLocked();
+                    await StartLockedAsync(active, settings, null, forceTakeover: false,
+                        fallbackReason: L.Z("目标低于当前基座平滑下限，降低音箱基座缓冲以支持更低延迟")).ConfigureAwait(false);
+                    return;
+                }
                 if (plan.Kind == LatencyPlanKind.Smooth && connection is not null && session is not null)
                 {
                     string originLabel = origin ?? (settings.AdaptiveEnabled ? "adaptive" : "manual");
@@ -319,7 +338,7 @@ public sealed class SessionController(IEngineFactory factory, IAudioService audi
 
     private static double EstimateInitialEtaMs(int oldTarget, int newTarget, string profile)
     {
-        double maxDelta = profile switch { "quality" => 0.025, "fast" => 0.10, "resample" => 0.05, _ => 0.05 };
+        double maxDelta = profile switch { "gentle" => 0.012, "quality" => 0.025, "fast" => 0.10, "resample" => 0.05, _ => 0.05 };
         double deltaSeconds = Math.Abs(newTarget - oldTarget) / 1000.0;
         return deltaSeconds / (maxDelta * 0.94) * 1000.0 + 400;
     }
@@ -519,7 +538,7 @@ public sealed class SessionController(IEngineFactory factory, IAudioService audi
                     var caps = await NegotiateAsync(connection, session, cancellation).ConfigureAwait(false);
                     lock (_sync) { if (epoch == _generation) _caps = caps; }
                     int targetLatency = settings.Latency(receiver.Id);
-                    int baseLatency = settings.SessionBaseLatency(targetLatency);
+                    int baseLatency = settings.SessionBaseLatency(targetLatency, caps.LatencyTransitionVersion);
                     int initialExtra = Math.Max(0, targetLatency - baseLatency);
                     lock (_sync)
                     {
@@ -544,7 +563,7 @@ public sealed class SessionController(IEngineFactory factory, IAudioService audi
                     if (caps.SupportsPreroll || caps.LatencyTransitionVersion >= 1)
                     {
                         startParams["initial_extra_ms"] = initialExtra;
-                        startParams["latency_profile"] = settings.LatencySmoothProfile;
+                        startParams["latency_profile"] = settings.LatencySmoothProfile == "instant" ? "balanced" : settings.LatencySmoothProfile;
                     }
                     lock (_sync)
                     {
@@ -673,7 +692,7 @@ public sealed class SessionController(IEngineFactory factory, IAudioService audi
                             var silence = lastAudio > 0 ? (Stopwatch.GetTimestamp() * (1e9 / Stopwatch.Frequency) - lastAudio) / 1e9 : Stopwatch.GetElapsedTime(startedAt).TotalSeconds;
                             var parsed = new StreamMetrics(metrics.Number("capture_to_send_p95_ms"), metrics.Number("max_queue_age_ms"), metrics.Integer("real_underruns") ?? metrics.Integer("underrun_packets"), metrics.Integer("dropped_frames"), metrics.Integer("input_rate") is { } rate ? (int)rate : null, silence,
                                 metrics.Number("buffered_queue_ms"), metrics.Number("applied_extra_ms"), metrics.Number("extra_target_ms"), metrics.Number("receiver_latency_ms"), metrics.Number("algorithm_latency_ms"), metrics.Number("estimated_effective_latency_ms"),
-                                metrics.Integer("capture_discontinuities"));
+                                metrics.Integer("capture_discontinuities"), metrics.Number("smooth_min_ms"));
                             lock (_sync)
                             {
                                 if (epoch != _generation) continue;
@@ -686,6 +705,7 @@ public sealed class SessionController(IEngineFactory factory, IAudioService audi
                                     ReceiverBaseMs = parsed.ReceiverLatencyMs ?? _transition.ReceiverBaseMs,
                                     AlgorithmMs = parsed.AlgorithmLatencyMs ?? _transition.AlgorithmMs,
                                     EstimatedEffectiveMs = parsed.EstimatedEffectiveMs ?? _transition.EstimatedEffectiveMs,
+                                    SmoothMinMs = parsed.SmoothMinMs ?? _transition.SmoothMinMs,
                                     TargetTotalMs = settings.Latency(receiver.Id)
                                 }, bumpRevision: false);
                                 UpdateReportProgressLocked(_snapshot.Metrics, parsed);
@@ -870,6 +890,7 @@ public sealed class SessionController(IEngineFactory factory, IAudioService audi
                 EtaMs = lifecycle == "Settled" ? 0.0 : item.Number("eta_ms") ?? _transition.EtaMs,
                 DriftPpm = item.Number("drift_ppm") ?? _transition.DriftPpm,
                 TargetTotalMs = item.Number("user_target_ms") ?? _transition.TargetTotalMs,
+                SmoothMinMs = item.Number("smooth_min_ms") ?? _transition.SmoothMinMs,
                 FailureReason = item.Text("failure_reason") is { Length: > 0 } fail ? fail : null
             });
 

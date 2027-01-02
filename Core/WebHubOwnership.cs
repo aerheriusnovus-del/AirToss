@@ -70,7 +70,7 @@ public sealed class WebHubOwnershipManager(TimeSpan? leaseTtl = null, Func<DateT
         {
             var current = CurrentLocked(groupKey, now);
             if (current.OwnerSenderId is { } owner && !string.Equals(owner, senderId, StringComparison.Ordinal))
-                throw new WebHubException(409, "OccupiedConflict", "该接收端或立体声组已由其他发送端占用，请刷新、重试或申请接管。", false,
+                throw new WebHubException(409, "OccupiedConflict", L.Z("该接收端或立体声组已由其他发送端占用，请刷新、重试或申请接管。"), false,
                     new { groupKey, ownerSenderId = owner, fencingToken = current.FencingToken });
 
             bool ownerChanged = !string.Equals(current.OwnerSenderId, senderId, StringComparison.Ordinal);
@@ -134,7 +134,7 @@ public sealed class WebHubOwnershipManager(TimeSpan? leaseTtl = null, Func<DateT
         {
             var current = CurrentLocked(groupKey, _clock());
             if (current.FencingToken != expectedFencingToken.Value)
-                throw new WebHubException(409, "stale_fencing_token", "控制租约已变更（fencingToken 不匹配），旧所有者命令已失效，请刷新后重试。", false,
+                throw new WebHubException(409, "stale_fencing_token", L.Z("控制租约已变更（fencingToken 不匹配），旧所有者命令已失效，请刷新后重试。"), false,
                     new { groupKey, expected = expectedFencingToken.Value, current = current.FencingToken, fencingToken = current.FencingToken });
         }
     }

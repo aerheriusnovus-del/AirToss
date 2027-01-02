@@ -599,14 +599,16 @@ internal sealed partial class TrayHost : ApplicationContext
             LatencyAlgorithm: s.LatencyTransition?.Algorithm,
             LatencyRateRatio: s.LatencyTransition?.RateRatio,
             DriftPpm: s.LatencyTransition?.DriftPpm,
-            LatencyFailureReason: s.LatencyTransition?.FailureReason,
+            LatencyFailureReason: DelayTransitionReport.DisplayFailureReason(s.LatencyTransition?.FailureReason),
             LatencyReportText: s.LastTransitionReport is { } report
                 ? report.ToReadableText() + Environment.NewLine + L.Z("最近诊断日志：") + Environment.NewLine + LastDiagnosticLines(6)
                 : null,
             LatencySmoothProfile: settings.LatencySmoothProfile,
             NetworkProtectionProfile: settings.NetworkProtectionProfile,
             CanCalibrateNow: TransitionPlanner.CanCalibrate(s),
-            SmoothMinMs: s.IsActive && s.LatencyTransition?.ReceiverBaseMs is { } minBaseMs ? (int)Math.Ceiling(minBaseMs) : 120,
+            SmoothMinMs: s.IsActive
+                ? (int)Math.Ceiling(s.LatencyTransition?.SmoothMinMs ?? s.Metrics?.SmoothMinMs ?? s.LatencyTransition?.ReceiverBaseMs ?? 120)
+                : 120,
             SmoothMaxMs: s.IsActive && s.LatencyTransition?.ReceiverBaseMs is { } maxBaseMs
                 ? (int)Math.Min(2000, Math.Floor(maxBaseMs) + (s.EngineCapabilities?.MaxExtraMs ?? 380))
                 : 500,
@@ -938,7 +940,7 @@ internal sealed partial class TrayHost : ApplicationContext
                 PersistSettings();
                 if (state.IsActive) await session.UpdateSettingsAsync(settings, "manual", cmd.RequestId, cmd.ExpectedRevision);
                 bool smoothNow = state.IsActive && session.CanSmoothLatency(cmd.Value);
-                journal.Add("设置", $"目标延迟已设为 {cmd.Value} ms",
+                journal.Add("设置", L.Z("目标延迟已设为 {0} ms", cmd.Value),
                     smoothNow ? L.Z("由本机弹性队列平滑过渡；音箱基础缓冲保持不变。") : L.Z("实际出声延迟受设备与网络影响，需声学测量确认。"));
                 break;
 
@@ -961,6 +963,7 @@ internal sealed partial class TrayHost : ApplicationContext
                 if (cmd.Text is not ("system" or "zh" or "en")) throw new ArgumentException(L.Z("不支持的语言选项。"));
                 settings.UiLanguage = cmd.Text;
                 PersistSettings();
+                journal.ClearForLanguageChange();
                 journal.Add(L.Z("设置"), L.Z("界面语言偏好已更新"), settings.UiLanguage);
                 break;
 
@@ -975,7 +978,7 @@ internal sealed partial class TrayHost : ApplicationContext
                 break;
 
             case "latency-smooth-profile":
-                if (cmd.Text is not ("quality" or "balanced" or "fast" or "resample"))
+                if (cmd.Text is not ("quality" or "balanced" or "fast" or "gentle" or "resample" or "instant"))
                     throw new ArgumentException(L.Z("无效的平滑切换模式。"));
                 settings.LatencySmoothProfile = cmd.Text;
                 PersistSettings();

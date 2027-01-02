@@ -24,7 +24,7 @@ public static class LanControlProtocol
     {
         if (!System.Net.IPAddress.TryParse(host, out var ip) ||
             ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork || !IsPrivateV4(ip))
-            throw new ArgumentException("请输入可信局域网内的 IPv4 地址。");
+            throw new ArgumentException(L.Z("请输入可信局域网内的 IPv4 地址。"));
         return ip.ToString();
     }
 }

@@ -19,14 +19,14 @@ namespace AirToss.UI;
 
 public sealed partial class MainWindow
 {
-    static readonly (string Hex, string Label)[] Swatches =
+    static readonly (string Hex, string LabelKey)[] Swatches =
     [
-        ("#0071EC", L.Z("苹果蓝")),
-        ("#2B5B84", L.Z("午夜靛")),
-        ("#1F7A5C", L.Z("森林绿")),
-        ("#C85A17", L.Z("暖陶橙")),
-        ("#BF3B6A", L.Z("玫瑰红")),
-        ("#6E44B8", L.Z("薰衣草紫"))
+        ("#0071EC", "苹果蓝"),
+        ("#2B5B84", "午夜靛"),
+        ("#1F7A5C", "森林绿"),
+        ("#C85A17", "暖陶橙"),
+        ("#BF3B6A", "玫瑰红"),
+        ("#6E44B8", "薰衣草紫")
     ];
 
     AppearancePreferences preferences = new();
@@ -35,7 +35,8 @@ public sealed partial class MainWindow
     readonly Border accentSample = new() { Width = 20, Height = 20, CornerRadius = new(4) };
     readonly TextBlock accentValue = new() { VerticalAlignment = VerticalAlignment.Center };
     readonly SolidColorBrush secondaryIconBrush = new();
-    readonly List<(string Hex, Button Button, FontIcon Check)> swatchButtons = [];
+    readonly List<(string Hex, string LabelKey, Button Button, FontIcon Check)> swatchButtons = [];
+    readonly List<(TextBlock Block, string Key)> appearanceTexts = [];
     Border? customColorCard;
     bool updatingAppearance;
     string? lastTheme;
@@ -54,15 +55,14 @@ public sealed partial class MainWindow
         else if (DesktopAcrylicController.IsSupported()) SystemBackdrop = new DesktopAcrylicBackdrop();
 
         host.Spacing = 6;
-        host.Children.Add(SectionTitle(L.Z("主题与色彩")));
+        host.Children.Add(SectionTitle("主题与色彩"));
 
-        themeMenu.ItemsSource = new[] { L.Z("跟随系统"), L.Z("浅色"), L.Z("深色") };
+        RefreshAppearanceLanguage();
         themeMenu.MinWidth = 128;
         themeMenu.CornerRadius = new CornerRadius(4);
         AutomationProperties.SetName(themeMenu, L.Z("应用模式"));
         AutomationProperties.SetAutomationId(themeMenu, "AppearanceMode");
 
-        accentMenu.ItemsSource = new[] { L.Z("Windows 主题色"), L.Z("自定义") };
         accentMenu.MinWidth = 128;
         accentMenu.CornerRadius = new CornerRadius(4);
         AutomationProperties.SetName(accentMenu, L.Z("主题色来源"));
@@ -80,26 +80,27 @@ public sealed partial class MainWindow
         customColorCard = new Border
         {
             Style = settingsCardStyle,
-            Child = PreferenceGroupRow("\uE2B1", L.Z("自定义颜色"), L.Z("从调色盘或预设色板选择颜色"), pick)
+            Child = PreferenceGroupRow("\uE2B1", "自定义颜色", "从调色盘或预设色板选择颜色", pick)
         };
         var groupStack = new StackPanel { Spacing = 4 };
         groupStack.Children.Add(new Border
         {
             Style = settingsCardStyle,
-            Child = PreferenceGroupRow("\uE793", L.Z("应用模式"), L.Z("切换浅色、深色或跟随 Windows 外观"), themeMenu)
+            Child = PreferenceGroupRow("\uE793", "应用模式", "切换浅色、深色或跟随 Windows 外观", themeMenu)
         });
         groupStack.Children.Add(new Border
         {
             Style = settingsCardStyle,
-            Child = PreferenceGroupRow("\uE790", L.Z("主题色来源"), L.Z("使用系统强调色或自定义强调色"), accentMenu)
+            Child = PreferenceGroupRow("\uE790", "主题色来源", "使用系统强调色或自定义强调色", accentMenu)
         });
         groupStack.Children.Add(customColorCard);
         host.Children.Add(groupStack);
 
-        host.Children.Add(SectionTitle(L.Z("主题色板")));
+        host.Children.Add(SectionTitle("主题色板"));
         var swatchPanel = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
-        foreach (var (hex, label) in Swatches)
+        foreach (var (hex, labelKey) in Swatches)
         {
+            string label = L.Z(labelKey);
             var check = new FontIcon
             {
                 Glyph = "\uE73E",
@@ -123,15 +124,17 @@ public sealed partial class MainWindow
             string pickedHex = hex;
             button.Click += (_, _) => CommitAppearance(preferences with { Accent = pickedHex, CustomAccent = true });
             swatchPanel.Children.Add(button);
-            swatchButtons.Add((hex, button, check));
+            swatchButtons.Add((hex, labelKey, button, check));
         }
 
         var swatchRow = new StackPanel { Spacing = 12 };
-        swatchRow.Children.Add(new TextBlock
+        var swatchCaption = new TextBlock
         {
             Text = L.Z("点击色块切换自定义主题色"),
             Style = (Style)Root.Resources["Subtle"]
-        });
+        };
+        appearanceTexts.Add((swatchCaption, "点击色块切换自定义主题色"));
+        swatchRow.Children.Add(swatchCaption);
         swatchRow.Children.Add(swatchPanel);
         host.Children.Add(new Border
         {
@@ -159,13 +162,43 @@ public sealed partial class MainWindow
         ApplyAppearance();
     }
 
-    TextBlock SectionTitle(string text) => new()
+    void RefreshAppearanceLanguage()
     {
-        Text = text,
-        Style = (Style)Root.Resources["SectionLabel"]
-    };
+        bool wasUpdating = updatingAppearance;
+        updatingAppearance = true;
+        try
+        {
+            int themeIndex = themeMenu.SelectedIndex;
+            int accentIndex = accentMenu.SelectedIndex;
+            themeMenu.ItemsSource = new[] { L.Z("跟随系统"), L.Z("浅色"), L.Z("深色") };
+            accentMenu.ItemsSource = new[] { L.Z("Windows 主题色"), L.Z("自定义") };
+            themeMenu.SelectedIndex = themeIndex;
+            accentMenu.SelectedIndex = accentIndex;
+            AutomationProperties.SetName(themeMenu, L.Z("应用模式"));
+            AutomationProperties.SetName(accentMenu, L.Z("主题色来源"));
+            foreach (var (block, key) in appearanceTexts) block.Text = L.Z(key);
+            foreach (var (_, labelKey, button, _) in swatchButtons)
+            {
+                string label = L.Z(labelKey);
+                ToolTipService.SetToolTip(button, label);
+                AutomationProperties.SetName(button, L.Z("主题色：{0}", label));
+            }
+        }
+        finally { updatingAppearance = wasUpdating; }
+    }
 
-    Grid PreferenceGroupRow(string glyph, string label, string subtitle, FrameworkElement control)
+    TextBlock SectionTitle(string key)
+    {
+        var block = new TextBlock
+        {
+            Text = L.Z(key),
+            Style = (Style)Root.Resources["SectionLabel"]
+        };
+        appearanceTexts.Add((block, key));
+        return block;
+    }
+
+    Grid PreferenceGroupRow(string glyph, string labelKey, string subtitleKey, FrameworkElement control)
     {
         var icon = new FontIcon
         {
@@ -177,8 +210,12 @@ public sealed partial class MainWindow
             Foreground = secondaryIconBrush
         };
         var labels = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
-        labels.Children.Add(new TextBlock { Text = label, Style = (Style)Root.Resources["CardHeading"] });
-        labels.Children.Add(new TextBlock { Text = subtitle, Style = (Style)Root.Resources["Subtle"] });
+        var titleBlock = new TextBlock { Text = L.Z(labelKey), Style = (Style)Root.Resources["CardHeading"] };
+        var subtitleBlock = new TextBlock { Text = L.Z(subtitleKey), Style = (Style)Root.Resources["Subtle"] };
+        appearanceTexts.Add((titleBlock, labelKey));
+        appearanceTexts.Add((subtitleBlock, subtitleKey));
+        labels.Children.Add(titleBlock);
+        labels.Children.Add(subtitleBlock);
         Grid.SetColumn(labels, 1);
 
         control.VerticalAlignment = VerticalAlignment.Center;
@@ -267,7 +304,7 @@ public sealed partial class MainWindow
             if (customColorCard != null) customColorCard.Visibility = customVisibility;
             accentSample.Background = new SolidColorBrush(selected);
             accentValue.Text = ColorHex(selected);
-            foreach (var (hex, button, check) in swatchButtons)
+            foreach (var (hex, _, button, check) in swatchButtons)
             {
                 bool active = preferences.CustomAccent && string.Equals(hex, ColorHex(selected), StringComparison.OrdinalIgnoreCase);
                 check.Visibility = active ? Visibility.Visible : Visibility.Collapsed;

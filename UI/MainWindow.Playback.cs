@@ -16,7 +16,7 @@ public sealed partial class MainWindow
     private enum SettingsTab { General, Audio, Automation, Appearance }
 
     static string[] PageNames => [L.Z("播放"), L.Z("混音台"), L.Z("运行记录"), L.Z("设置"), L.Z("实时延迟"), L.Z("中枢")];
-    static string[] PresetScenes => [L.Z("游戏"), L.Z("观影"), L.Z("听歌"), L.Z("稳妥")];
+    static readonly string[] PresetScenes = ["游戏", "观影", "听歌", "稳妥"];
     static readonly string[] PresetGlyphs = ["\uE7FC", "\uE714", "\uE8D6", "\uE81C"];
     readonly DispatcherTimer latencyTimer = new() { Interval = TimeSpan.FromMilliseconds(350) };
     (string? Id, int Value)? pendingLatency, sendingLatency;
@@ -59,6 +59,21 @@ public sealed partial class MainWindow
         if (Recent.Text != text) Recent.Text = text;
     }
 
+    void RefreshPlaybackLanguage()
+    {
+        int i = 0;
+        foreach (var button in LatencyPresets.Children.OfType<ToggleButton>())
+        {
+            if (i >= Presets.Length) break;
+            int value = Presets[i];
+            string scene = L.Z(PresetScenes[i]);
+            if (button.Content is StackPanel row && row.Children.OfType<TextBlock>().FirstOrDefault() is { } label)
+                label.Text = $"{scene} {value}";
+            ToolTipService.SetToolTip(button, L.Z("{0}模式（{1} ms）", scene, value));
+            i++;
+        }
+    }
+
     void SetPlaybackScale(bool large)
     {
         if (ControlConsole == null || largePlayback == large) return;
@@ -81,7 +96,7 @@ public sealed partial class MainWindow
         for (int i = 0; i < Presets.Length; i++)
         {
             int value = Presets[i];
-            string scene = PresetScenes[i];
+            string scene = L.Z(PresetScenes[i]);
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
             row.Children.Add(new FontIcon { Glyph = PresetGlyphs[i], FontSize = 13, IsTextScaleFactorEnabled = false, VerticalAlignment = VerticalAlignment.Center });
             row.Children.Add(new TextBlock { Text = $"{scene} {value}", FontSize = 12, VerticalAlignment = VerticalAlignment.Center });
@@ -102,6 +117,7 @@ public sealed partial class MainWindow
             LatencyPresets.Children.Add(button);
         }
 
+        RefreshPlaybackLanguage();
         latencyTimer.Tick += async (_, _) =>
         {
             latencyTimer.Stop();

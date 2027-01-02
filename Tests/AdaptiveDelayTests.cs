@@ -84,7 +84,7 @@ public sealed class LatencyPolicyExtendedTests
             }
             Assert.NotNull(decision);
             Assert.Equal("local_underrun", decision!.Category);
-            Assert.Contains("本机采集欠载", decision.Reason);
+            Assert.Contains("Local capture underrun", decision.Reason);
             Assert.Equal(330, decision.TargetMs);
             Assert.Equal(30, decision.NewOffsetMs);
         }
@@ -136,6 +136,53 @@ public sealed class LatencyPolicyExtendedTests
             var plan = TransitionPlanner.Plan(target, "balanced", baseMs, true, true, PlaybackState.Streaming, caps);
             Assert.Equal(expectedKind, plan.Kind);
             if (expectedKind == LatencyPlanKind.Smooth) Assert.Equal(expectedExtra, plan.ExtraMs);
+        }
+
+        [Fact]
+        public void PlannerSupportsInstantReconnectAndGentleProfile()
+        {
+            var caps = EngineCapabilities.Current;
+            var instant = TransitionPlanner.Plan(300, "instant", 120, true, true, PlaybackState.Streaming, caps);
+            Assert.Equal(LatencyPlanKind.Reconfigure, instant.Kind);
+            Assert.Contains("Instant disconnect", instant.Reason);
+            var gentle = TransitionPlanner.Plan(300, "gentle", 120, true, true, PlaybackState.Streaming, caps);
+            Assert.Equal(LatencyPlanKind.Smooth, gentle.Kind);
+            Assert.Equal(180, gentle.ExtraMs);
+            foreach (string profile in new[] { "gentle", "instant" })
+            {
+                var settings = new AppSettings { LatencySmoothProfile = profile };
+                Assert.Null(settings.Validate());
+            }
+        }
+
+        [Fact]
+        public void SpeakerBaseUsesLowLatencyFloorOnlyForLowTargets()
+        {
+            var modern = new AppSettings { NetworkProtectionProfile = "auto" };
+            Assert.Equal(120, modern.SessionBaseLatency(180, 0));
+            Assert.Equal(100, modern.SessionBaseLatency(60));
+            Assert.Equal(120, modern.SessionBaseLatency(180));
+            Assert.Equal(120, modern.SessionBaseLatency(170));
+            Assert.Equal(100, modern.SessionBaseLatency(169));
+            Assert.Equal(100, modern.SessionBaseLatency(158));
+            Assert.Equal(100, modern.SessionBaseLatency(120));
+            var protected240 = new AppSettings { NetworkProtectionProfile = "240" };
+            Assert.Equal(240, protected240.SessionBaseLatency(240));
+            Assert.Equal(120, protected240.SessionBaseLatency(180));
+            Assert.Equal(100, protected240.SessionBaseLatency(158));
+            var protected120 = new AppSettings { NetworkProtectionProfile = "120" };
+            Assert.Equal(120, protected120.SessionBaseLatency(158));
+
+            foreach (string protection in new[] { "auto", "240" })
+            {
+                var s = new AppSettings { NetworkProtectionProfile = protection };
+                foreach (int target in new[] { 120, 150, 158, 180, 200, 240, 300 })
+                {
+                    int baseMs = s.SessionBaseLatency(target);
+                    Assert.True(baseMs >= 100, $"speaker base must stay >=100ms: target={target} prot={protection} base={baseMs}");
+                    Assert.True(target >= baseMs, $"target={target} prot={protection} base={baseMs}");
+                }
+            }
         }
 
         [Fact]

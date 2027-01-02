@@ -238,11 +238,22 @@ public sealed class AppSettings : ObservableObject
         return int.TryParse(NetworkProtectionProfile, out int ms) && ms is 120 or 240 or 500 ? ms : 0;
     }
 
-    public int SessionBaseLatency(int targetMs)
+    /// <summary>HomePod reports ~85 ms internal processing; 100 ms leaves ~15 ms Wi-Fi jitter headroom.</summary>
+    public const int LowLatencySpeakerBaseMs = 100;
+    public const int StandardSpeakerBaseMs = 120;
+    public const int LowLatencyTargetThresholdMs = 170;
+
+    public int SessionBaseLatency(int targetMs, int latencyTransitionVersion = 2)
     {
         int floor = NetworkProtectionFloorMs();
-        if (floor > 0) return Math.Min(floor, Math.Clamp(targetMs, 0, 2000));
-        return targetMs < 120 ? Math.Max(0, targetMs) : 120;
+        if (latencyTransitionVersion <= 0)
+        {
+            if (floor > 0) return Math.Min(floor, Math.Clamp(targetMs, 0, 2000));
+            return targetMs < 120 ? Math.Max(0, targetMs) : 120;
+        }
+        if (floor > 0 && targetMs >= floor) return floor;
+        // Low targets keep the speaker buffer at the tested 100 ms floor so the local engine can reach them.
+        return targetMs < LowLatencyTargetThresholdMs ? LowLatencySpeakerBaseMs : StandardSpeakerBaseMs;
     }
 
     public double Gain(string id) => Math.Clamp(MasterVolume, 0, 100) / 100d;
@@ -280,7 +291,7 @@ public sealed class AppSettings : ObservableObject
         if (LatencyPolicy is not ("manual" or "aggressive" or "balanced" or "stable")) return "Invalid latency policy.";
         if (AdaptiveOffsetMs is < -80 or > 1600) return "Adaptive latency offset is out of range.";
         if (NetworkProtectionProfile is not ("auto" or "120" or "240" or "500")) return "Invalid network protection profile.";
-        if (LatencySmoothProfile is not ("quality" or "balanced" or "fast" or "resample")) return "Invalid latency smooth profile.";
+        if (LatencySmoothProfile is not ("quality" or "balanced" or "fast" or "gentle" or "resample" or "instant")) return "Invalid latency smooth profile.";
         return null;
     }
 

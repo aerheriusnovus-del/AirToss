@@ -2,6 +2,7 @@ using System.Net;
 using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
+using AirToss.Core;
 
 namespace AirToss;
 
@@ -40,7 +41,7 @@ internal sealed class BrowserBridge : IDisposable
         }
         catch (SocketException e)
         {
-            onError?.Invoke($"端口 {port} 已被占用：{e.Message}");
+            onError?.Invoke(L.Z("端口 {0} 已被占用：{1}", port, e.Message));
             try { listener?.Stop(); } catch (SocketException) { }
             listener = null;
         }

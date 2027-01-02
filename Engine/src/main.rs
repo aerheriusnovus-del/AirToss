@@ -153,7 +153,7 @@ pub(super) fn run() {
                     "supports_preroll":true,
                     "supports_progress":true,
                     "supported_sample_rates":[44100,48000],
-                    "profiles":["quality","balanced","fast","resample"]
+                    "profiles":["quality","balanced","fast","gentle","resample"]
                 }),
             ),
             "start" => {
@@ -244,7 +244,7 @@ pub(super) fn run() {
                             }
                         }
                         (None, _) => command_error(&request.id, &request.session_id, "invalid_extra_ms", &format!("extra_ms must be 0..={MAX_EXTRA_MS}")),
-                        (_, None) => command_error(&request.id, &request.session_id, "unsupported_profile", "profile must be quality, balanced, fast or resample"),
+                        (_, None) => command_error(&request.id, &request.session_id, "unsupported_profile", "profile must be quality, balanced, fast, gentle or resample"),
                     }
                 } else {
                     command_error(&request.id, &request.session_id, "no_active_stream", "no active stream for this session");

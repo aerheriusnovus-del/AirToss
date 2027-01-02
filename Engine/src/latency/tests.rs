@@ -230,12 +230,14 @@ fn api_strings_and_profiles() {
     assert_eq!(LatencyProfile::parse("Quality"), Some(LatencyProfile::Quality));
     assert_eq!(LatencyProfile::parse("BALANCED"), Some(LatencyProfile::Balanced));
     assert_eq!(LatencyProfile::parse("fast"), Some(LatencyProfile::Fast));
+    assert_eq!(LatencyProfile::parse("Gentle"), Some(LatencyProfile::Gentle));
     assert_eq!(LatencyProfile::parse("Resample"), Some(LatencyProfile::Resample));
     assert_eq!(LatencyProfile::parse("nope"), None);
     for (p, s, md) in [
         (LatencyProfile::Quality, "quality", 0.025),
         (LatencyProfile::Balanced, "balanced", 0.05),
         (LatencyProfile::Fast, "fast", 0.10),
+        (LatencyProfile::Gentle, "gentle", 0.012),
         (LatencyProfile::Resample, "resample", 0.05),
     ] {
         assert_eq!(p.as_str(), s);
@@ -627,6 +629,7 @@ fn test10_boundaries_recovery_and_extremes() {
         LatencyProfile::Quality,
         LatencyProfile::Balanced,
         LatencyProfile::Fast,
+        LatencyProfile::Gentle,
         LatencyProfile::Resample,
         LatencyProfile::Balanced,
     ].iter().enumerate() {
@@ -943,5 +946,17 @@ fn silence_window_delta_changes_do_not_insert_bursts_or_starve_wsola() {
         println!("{id}: min_tick={min_tick_frames} max_tick={max_tick_frames}");
         assert!(min_tick_frames > 0, "{id}: WSOLA starvation produced empty 5ms ticks");
         assert!(max_tick_frames <= 480, "{id}: silence insert dumped {max_tick_frames} frames in 5ms");
+    }
+}
+
+#[test]
+fn fixed_wsola_and_cushion_budget_supports_low_latency_targets() {
+    for rate in [44_100u32, 48_000u32] {
+        let ctrl = TransitionController::new(rate, 60, LatencyProfile::Balanced, None);
+        let fixed_ms = ctrl.algorithm_delay_ms() + ctrl.cushion_delay_ms();
+        assert!(
+            fixed_ms <= 21.5,
+            "rate={rate}: wsola+cushion {fixed_ms:.2}ms leaves too little room for 180 ms (receiver 120 + capture ~13 + queue up to 24)"
+        );
     }
 }

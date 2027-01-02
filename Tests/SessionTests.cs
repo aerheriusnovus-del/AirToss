@@ -26,13 +26,14 @@ public sealed class SessionTests
         Assert.DoesNotContain(process.Commands, c => c.Command == "experimental_delay");
     }
     [Theory]
-    [InlineData(120, "auto", 120, 0)]
+    [InlineData(120, "auto", 100, 20)]
+    [InlineData(158, "auto", 100, 58)]
     [InlineData(180, "auto", 120, 60)]
     [InlineData(240, "auto", 120, 120)]
     [InlineData(300, "auto", 120, 180)]
     [InlineData(500, "auto", 120, 380)]
     [InlineData(2000, "auto", 120, 1880)]
-    [InlineData(180, "240", 180, 0)]
+    [InlineData(180, "240", 120, 60)]
     [InlineData(300, "240", 240, 60)]
     public async Task StartupSplitsTargetBetweenReceiverAndLocalBuffer(int target, string protection, int expectedReceiver, int expectedLocal)
     {
@@ -469,18 +470,18 @@ public sealed class SessionTests
     public void EngineNoticeTranslatesWasapiExclusiveInUseToChineseDiagnostic(string rawMessage)
     {
         var notice = new EngineNotice("engine_error", "", "", rawMessage, Retryable: false);
-        Assert.Contains("独占模式", notice.Detail);
+        Assert.Contains("exclusive", notice.Detail, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("0x8889000A", notice.Detail);
         Assert.DoesNotContain("engine_error", notice.Detail);
     }
 
     [Theory]
-    [InlineData("0x88890004", "已断开")]
+    [InlineData("0x88890004", "disconnected")]
     [InlineData("0x88890008", "44100 Hz")]
     [InlineData("0x88890010", "Windows Audio")]
-    [InlineData("0x80070490", "未找到可用")]
-    [InlineData("capture endpoint unavailable: CABLE Input", "找不到指定的采集音频设备")]
-    [InlineData("loopback initialization timed out: channel disconnected", "音频回环初始化超时")]
+    [InlineData("0x80070490", "No available Windows audio playback device")]
+    [InlineData("capture endpoint unavailable: CABLE Input", "specified capture audio device")]
+    [InlineData("loopback initialization timed out: channel disconnected", "loopback initialization timed out")]
     public void EngineNoticeTranslatesKnownWasapiAndLoopbackErrors(string rawMessage, string expectedSnippet)
     {
         var notice = new EngineNotice("engine_error", "", "", rawMessage, Retryable: false);
@@ -507,7 +508,7 @@ public sealed class SessionTests
         const string raw = "loopback initialization: 0x8889000A";
         process.EmitData(new { @event = "error", code = "engine_error", host = "", channel = "", message = raw, retryable = false });
         await Until(() => process.Disposed && controller.Snapshot.State == PlaybackState.Error);
-        Assert.Contains("独占模式", controller.Snapshot.Message);
+        Assert.Contains("exclusive", controller.Snapshot.Message, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("0x8889000A", controller.Snapshot.Message);
         Assert.Equal(raw, controller.Snapshot.Diagnostics!.LastFault!.Message);
     }
@@ -549,26 +550,26 @@ public sealed class SessionTests
         var first = new FakeConnection(); var second = new FakeConnection();
         var factory = new FakeFactory(first, second);
         await using var controller = new SessionController(factory, new FakeAudio(), timing: Fast);
-        var settings = Settings(); settings.LatencyMode = "custom"; settings.CustomBufferMs = 100;
+        var settings = Settings(); settings.LatencyMode = "custom"; settings.CustomBufferMs = 300; settings.NetworkProtectionProfile = "240";
         await controller.StartAsync(Pod(), settings); await Until(() => controller.Snapshot.State == PlaybackState.Streaming);
-        Assert.Equal(100, first.Commands.Single(c => c.Command == "start").Parameters.Number("latency_ms"));
+        Assert.Equal(240, first.Commands.Single(c => c.Command == "start").Parameters.Number("latency_ms"));
 
-        settings.CustomBufferMs = 200;
+        settings.CustomBufferMs = 400;
         await controller.UpdateSettingsAsync(settings);
         Assert.Equal(1, factory.OpenCount);
-        Assert.Equal(100, first.Commands.Last(c => c.Command == "set_latency").Parameters.Number("extra_ms"));
+        Assert.Equal(160, first.Commands.Last(c => c.Command == "set_latency").Parameters.Number("extra_ms"));
 
-        settings.CustomBufferMs = 50;
+        settings.CustomBufferMs = 200;
         await controller.UpdateSettingsAsync(settings);
         await second.Started.Task.WaitAsync(TimeSpan.FromSeconds(2));
         await Until(() => controller.Snapshot.State == PlaybackState.Streaming);
         Assert.Equal(2, factory.OpenCount);
-        Assert.Equal(50, second.Commands.Single(c => c.Command == "start").Parameters.Number("latency_ms"));
+        Assert.Equal(120, second.Commands.Single(c => c.Command == "start").Parameters.Number("latency_ms"));
 
-        settings.CustomBufferMs = 200;
+        settings.CustomBufferMs = 300;
         await controller.UpdateSettingsAsync(settings);
         Assert.Equal(2, factory.OpenCount);
-        Assert.Equal(150, second.Commands.Last(c => c.Command == "set_latency").Parameters.Number("extra_ms"));
+        Assert.Equal(180, second.Commands.Last(c => c.Command == "set_latency").Parameters.Number("extra_ms"));
     }
 
     [Fact]
@@ -827,6 +828,90 @@ public sealed class SessionTests
         await controller.UpdateSettingsAsync(settings);
         await Until(() => controller.Snapshot.LatencyTransition?.State == "Transitioning");
         Assert.Equal(240.5, controller.Snapshot.LatencyTransition!.LastStableEffectiveMs!.Value, 3);
+    }
+
+    [Fact]
+    public async Task InstantProfileSelectionDoesNotReconnectButTargetChangeReconnects()
+    {
+        var first = new FakeConnection(); var second = new FakeConnection();
+        var factory = new FakeFactory(first, second);
+        await using var controller = new SessionController(factory, new FakeAudio(), timing: Fast);
+        var settings = Settings(); settings.LatencyMode = "custom"; settings.CustomBufferMs = 180;
+        await controller.StartAsync(Pod(), settings); await Until(() => controller.Snapshot.State == PlaybackState.Streaming);
+
+        settings.LatencySmoothProfile = "instant";
+        await controller.UpdateSettingsAsync(settings);
+        Assert.Equal(1, factory.OpenCount);
+        Assert.Equal(PlaybackState.Streaming, controller.Snapshot.State);
+
+        settings.CustomBufferMs = 300;
+        await controller.UpdateSettingsAsync(settings);
+        await second.Started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await Until(() => controller.Snapshot.State == PlaybackState.Streaming);
+        Assert.Equal(2, factory.OpenCount);
+        var start = second.Commands.Single(c => c.Command == "start").Parameters;
+        Assert.Equal(120, start.Number("latency_ms"));
+        Assert.Equal(180, start.Number("initial_extra_ms"));
+        Assert.Equal("balanced", start.Text("latency_profile"));
+    }
+
+    [Fact]
+    public async Task TargetBelowCurrentSmoothFloorRebuildsWithLowLatencySpeakerBase()
+    {
+        var first = new FakeConnection(); var second = new FakeConnection();
+        var factory = new FakeFactory(first, second);
+        await using var controller = new SessionController(factory, new FakeAudio(), timing: Fast);
+        var settings = Settings(); settings.LatencyMode = "custom"; settings.CustomBufferMs = 180;
+        await controller.StartAsync(Pod(), settings); await Until(() => controller.Snapshot.State == PlaybackState.Streaming);
+        Assert.Equal(120, first.Commands.Single(c => c.Command == "start").Parameters.Number("latency_ms"));
+
+        string activeId = first.Commands.Single(c => c.Command == "start").CommandId;
+        first.EmitData(new { @event = "latency_transition", request_id = activeId, lifecycle = "Started", state = "Transitioning", smooth_min_ms = 174.0, extra_target_ms = 60.0, applied_extra_ms = 60.0, estimated_effective_latency_ms = 180.0, eta_ms = 800.0, algorithm = "time_stretch" });
+        await Until(() => controller.Snapshot.LatencyTransition?.SmoothMinMs == 174.0);
+
+        settings.CustomBufferMs = 158;
+        await controller.UpdateSettingsAsync(settings);
+        await second.Started.Task.WaitAsync(TimeSpan.FromSeconds(2));
+        await Until(() => controller.Snapshot.State == PlaybackState.Streaming);
+        Assert.Equal(2, factory.OpenCount);
+        var start = second.Commands.Single(c => c.Command == "start").Parameters;
+        Assert.Equal(100, start.Number("latency_ms"));
+        Assert.Equal(58, start.Number("initial_extra_ms"));
+    }
+
+    [Fact]
+    public async Task FloorLimitedTransitionReportsFailedWithReasonAndKeepsStreaming()
+    {
+        var process = new FakeConnection(); var factory = new FakeFactory(process);
+        await using var controller = new SessionController(factory, new FakeAudio(), timing: Fast);
+        var settings = Settings(); settings.LatencyMode = "custom"; settings.CustomBufferMs = 300;
+        await controller.StartAsync(Pod(), settings); await Until(() => controller.Snapshot.State == PlaybackState.Streaming);
+
+        settings.CustomBufferMs = 180;
+        await controller.UpdateSettingsAsync(settings);
+        string activeId = process.Commands.Last(c => c.Command == "set_latency").Parameters.Text("request_id");
+
+        process.EmitData(new { @event = "latency_transition", request_id = activeId, lifecycle = "Progress", state = "Transitioning", smooth_min_ms = 217.0, extra_target_ms = 60.0, applied_extra_ms = 130.0, estimated_effective_latency_ms = 250.0, eta_ms = 900.0, algorithm = "time_stretch" });
+        await Until(() => controller.Snapshot.LatencyTransition?.SmoothMinMs == 217.0);
+        Assert.Equal("Transitioning", controller.Snapshot.LatencyTransition?.State);
+
+        process.EmitData(new { @event = "latency_transition", request_id = activeId, lifecycle = "Failed", state = "Failed", smooth_min_ms = 217.0, extra_target_ms = 60.0, applied_extra_ms = 101.2, estimated_effective_latency_ms = 221.2, eta_ms = 0.0, algorithm = "time_stretch", failure_reason = "目标 180 ms 低于当前平滑下限约 217 ms（音箱缓冲与算法固定延迟），已平滑降至最低可达延迟" });
+        await Until(() => controller.Snapshot.LastTransitionReport?.Status == "failed");
+        Assert.Equal(PlaybackState.Streaming, controller.Snapshot.State);
+        Assert.Equal(1, factory.OpenCount);
+        Assert.Equal("Failed", controller.Snapshot.LatencyTransition?.State);
+        Assert.Contains("smooth floor", DelayTransitionReport.DisplayFailureReason(controller.Snapshot.LastTransitionReport?.FailureReason) ?? "");
+        Assert.Contains("smooth floor", DelayTransitionReport.DisplayFailureReason(controller.Snapshot.LatencyTransition?.FailureReason) ?? "");
+
+        settings.CustomBufferMs = 300;
+        await controller.UpdateSettingsAsync(settings);
+        string nextId = process.Commands.Last(c => c.Command == "set_latency").Parameters.Text("request_id");
+        Assert.NotEqual(activeId, nextId);
+        process.EmitData(new { @event = "latency_transition", request_id = nextId, lifecycle = "Started", state = "Transitioning", smooth_min_ms = 217.0, extra_target_ms = 180.0, applied_extra_ms = 120.0, estimated_effective_latency_ms = 240.0, eta_ms = 800.0, algorithm = "time_stretch" });
+        await Until(() => controller.Snapshot.LastTransitionReport?.RequestId == nextId && controller.Snapshot.LastTransitionReport?.Status == "accepted");
+        process.EmitData(new { @event = "latency_transition", request_id = nextId, lifecycle = "Settled", state = "Stable", smooth_min_ms = 217.0, extra_target_ms = 180.0, applied_extra_ms = 180.0, estimated_effective_latency_ms = 300.0, eta_ms = 0.0, algorithm = "time_stretch" });
+        await Until(() => controller.Snapshot.LastTransitionReport?.Status == "settled");
+        Assert.Null(controller.Snapshot.LatencyTransition?.FailureReason);
     }
 
     [Fact]

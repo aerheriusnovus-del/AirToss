@@ -80,7 +80,7 @@ public sealed class AdaptiveDelay
             stableWindows = 0;
             int step = ctx.Policy == "stable" ? 40 : 30;
             return Raise(ctx, minOffset, maxOffset, currentTarget, step, ctx.Policy == "stable" ? 15_000 : 10_000,
-                "local_underrun", $"本机采集欠载（+{prevUnderruns}），本地补偿上调", true);
+                "local_underrun", L.Z("本机采集欠载（+{0}），本地补偿上调", prevUnderruns), true);
         }
 
         if (sufficient && (networkLoss || jitter))

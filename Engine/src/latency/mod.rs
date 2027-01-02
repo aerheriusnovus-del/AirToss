@@ -15,6 +15,7 @@ pub enum LatencyProfile {
     Quality,
     Balanced,
     Fast,
+    Gentle,
     Resample,
 }
 
@@ -26,6 +27,8 @@ impl LatencyProfile {
             Some(Self::Balanced)
         } else if s.eq_ignore_ascii_case("fast") {
             Some(Self::Fast)
+        } else if s.eq_ignore_ascii_case("gentle") {
+            Some(Self::Gentle)
         } else if s.eq_ignore_ascii_case("resample") {
             Some(Self::Resample)
         } else {
@@ -38,6 +41,7 @@ impl LatencyProfile {
             Self::Quality => "quality",
             Self::Balanced => "balanced",
             Self::Fast => "fast",
+            Self::Gentle => "gentle",
             Self::Resample => "resample",
         }
     }
@@ -47,6 +51,7 @@ impl LatencyProfile {
             Self::Quality => 0.025,
             Self::Balanced => 0.05,
             Self::Fast => 0.10,
+            Self::Gentle => 0.012,
             Self::Resample => 0.05,
         }
     }

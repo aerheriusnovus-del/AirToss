@@ -677,20 +677,30 @@ pub fn run_with_source<S: crate::audio_source::AudioSource>(
 
 fn next_latency_lifecycle(
     view_settled: bool,
+    view_failed: bool,
     up_to_date: bool,
     announced_generation: Option<u64>,
-    settled_generation: Option<u64>,
+    terminal_generation: Option<u64>,
     view_generation: u64,
     millis_since_progress: u128,
 ) -> Option<&'static str> {
     if announced_generation != Some(view_generation) {
+        if view_failed && up_to_date {
+            return Some("Failed");
+        }
         if view_settled && up_to_date {
             return Some("Settled");
         }
         return Some("Started");
     }
+    if view_failed {
+        if up_to_date && terminal_generation != Some(view_generation) {
+            return Some("Failed");
+        }
+        return None;
+    }
     if view_settled {
-        if up_to_date && settled_generation != Some(view_generation) {
+        if up_to_date && terminal_generation != Some(view_generation) {
             return Some("Settled");
         }
         return None;
@@ -721,6 +731,7 @@ fn latency_transition_json(
         "algorithm_latency_ms": view.algorithm_delay_ms,
         "buffered_queue_ms": view.buffered_queue_ms,
         "receiver_latency_ms": view.receiver_latency_ms,
+        "smooth_min_ms": view.smooth_min_ms,
         "user_target_ms": view.user_target_ms,
         "failure_reason": view.failure_reason,
     })
@@ -830,7 +841,7 @@ fn run_inner<S: crate::audio_source::AudioSource>(
     );
     let mut announced_generation: Option<u64> = None;
     let mut announced_request_id: Option<String> = None;
-    let mut settled_generation: Option<u64> = None;
+    let mut terminal_generation: Option<u64> = None;
     let mut last_progress_emit = Instant::now() - Duration::from_secs(1);
     let mut pcm = vec![0; PCM_BYTES];
     let fade_in_frames = u64::from(options.fade_ms) * u64::from(rate) / 1000;
@@ -929,11 +940,13 @@ fn run_inner<S: crate::audio_source::AudioSource>(
                 let latest_mb_gen = mailbox.as_ref().map_or(view.applied_generation, |m| m.current().generation);
                 let up_to_date = view.applied_generation == latest_mb_gen;
                 let since_progress = last_progress_emit.elapsed().as_millis();
+                let view_failed = view.phase == "Failed";
                 if let Some(lifecycle) = next_latency_lifecycle(
                     view.is_settled,
+                    view_failed,
                     up_to_date,
                     announced_generation,
-                    settled_generation,
+                    terminal_generation,
                     view.applied_generation,
                     since_progress,
                 ) {
@@ -959,8 +972,10 @@ fn run_inner<S: crate::audio_source::AudioSource>(
                     }
                     emit(latency_transition_json(&view, lifecycle));
                     announced_generation = Some(view.applied_generation);
-                    if lifecycle == "Settled" {
-                        settled_generation = Some(view.applied_generation);
+                    if matches!(lifecycle, "Settled" | "Failed") {
+                        terminal_generation = Some(view.applied_generation);
+                    } else {
+                        terminal_generation = None;
                     }
                     last_progress_emit = Instant::now();
                 }
@@ -1013,13 +1028,17 @@ mod tests {
     }
     #[test]
     fn latency_lifecycle_never_settles_stale_or_unapplied_generation() {
-        assert_eq!(next_latency_lifecycle(false, false, None, None, 1, 0), Some("Started"));
-        assert_eq!(next_latency_lifecycle(true, false, Some(1), None, 1, 0), None);
-        assert_eq!(next_latency_lifecycle(true, true, Some(1), None, 1, 0), Some("Settled"));
-        assert_eq!(next_latency_lifecycle(true, true, Some(1), Some(1), 1, 0), None);
-        assert_eq!(next_latency_lifecycle(false, true, Some(1), Some(1), 1, 199), None);
-        assert_eq!(next_latency_lifecycle(false, true, Some(1), Some(1), 1, 201), Some("Progress"));
-        assert_eq!(next_latency_lifecycle(true, true, Some(1), Some(1), 2, 0), Some("Settled"));
+        assert_eq!(next_latency_lifecycle(false, false, false, None, None, 1, 0), Some("Started"));
+        assert_eq!(next_latency_lifecycle(true, false, false, Some(1), None, 1, 0), None);
+        assert_eq!(next_latency_lifecycle(true, false, true, Some(1), None, 1, 0), Some("Settled"));
+        assert_eq!(next_latency_lifecycle(true, false, true, Some(1), Some(1), 1, 0), None);
+        assert_eq!(next_latency_lifecycle(false, false, true, Some(1), Some(1), 1, 199), None);
+        assert_eq!(next_latency_lifecycle(false, false, true, Some(1), Some(1), 1, 201), Some("Progress"));
+        assert_eq!(next_latency_lifecycle(true, false, true, Some(1), Some(1), 2, 0), Some("Settled"));
+        assert_eq!(next_latency_lifecycle(false, true, true, Some(1), None, 1, 0), Some("Failed"));
+        assert_eq!(next_latency_lifecycle(false, true, true, Some(1), Some(1), 1, 0), None);
+        assert_eq!(next_latency_lifecycle(false, true, false, Some(1), None, 1, 0), None);
+        assert_eq!(next_latency_lifecycle(true, false, true, Some(1), None, 1, 0), Some("Settled"));
     }
 
     #[test]

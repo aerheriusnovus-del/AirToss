@@ -29,7 +29,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
     readonly string placement = Path.Combine(Wire.Profile, "window-wide.json");
 
     Panel? panel;
-    bool rendering, refreshing, volumeSending, pinDialog, busyDialog, closed;
+    bool rendering, refreshing, refreshPending, volumeSending, pinDialog, busyDialog, closed;
     readonly PendingSaveCoalescer<Command> generalSaves;
     readonly PendingSaveCoalescer<Command> automationSaves;
     int? pendingVolume;
@@ -360,8 +360,10 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
 
     async Task Refresh()
     {
-        if (refreshing || closed || motionPaused || windowMinimized)
+        if (closed || motionPaused || windowMinimized) return;
+        if (refreshing)
         {
+            refreshPending = true;
             return;
         }
         refreshing = true;
@@ -425,6 +427,11 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         finally
         {
             refreshing = false;
+            if (refreshPending && !closed)
+            {
+                refreshPending = false;
+                _ = Refresh();
+            }
         }
     }
 
@@ -551,7 +558,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
 
             Status.Text = state.Status;
             bool darkTheme = Root.RequestedTheme == ElementTheme.Dark;
-            bool transitional = state.Status.Contains("正在连接") || state.Status.Contains("正在配对");
+            bool transitional = state.Status.Contains(L.Z("正在连接"), StringComparison.Ordinal) || state.Status.Contains(L.Z("正在配对"), StringComparison.Ordinal);
             Color statusColor = !state.Active
                 ? Color.FromArgb(140, 142, 142, 147)
                 : transitional
@@ -652,7 +659,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
                 if (state.Events.FirstOrDefault()?.Time is { } newest && newest != lastTimelineEvent)
                 {
                     Timeline.ItemsSource = state.Events
-                        .Select(x => new LogLine($"{x.Time:HH:mm:ss}   {x.Kind} · {x.Summary}", x.Details))
+                        .Select(x => new LogLine($"{x.Time:HH:mm:ss}   {L.Z(x.Kind)} · {x.Summary}", x.Details))
                         .ToArray();
                     lastTimelineEvent = newest;
                 }
@@ -746,6 +753,12 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         }
         catch
         {
+            return;
+        }
+        if (!closed && !motionPaused)
+        {
+            if (DispatcherQueue.HasThreadAccess) await Refresh();
+            else DispatcherQueue.TryEnqueue(() => _ = Refresh());
         }
     }
 
@@ -765,12 +778,14 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
 
     void OnLanguageChanged()
     {
-        DispatcherQueue.TryEnqueue(() =>
+        void Apply()
         {
             if (closed) return;
             Title = L.Z("AirToss 平滑延迟实验版");
             RefreshLanguageUi();
-        });
+        }
+        if (DispatcherQueue.HasThreadAccess) Apply();
+        else DispatcherQueue.TryEnqueue(Apply);
     }
 
     void RefreshLanguageUi()
@@ -778,6 +793,8 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
         if (closed || Root == null || PageTitle == null) return;
         SyncUiLanguageCombo(appliedUiLanguage);
         UiLocalizer.Apply(Content as DependencyObject);
+        RefreshAppearanceLanguage();
+        RefreshPlaybackLanguage();
         PageTitle.Text = L.Z(PageNames[(int)currentPage]);
         if (panel is { } state)
         {
@@ -787,6 +804,7 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
             ShowRecent(state);
             Render(state);
         }
+        if (currentPage == AppPage.Mixer) _ = LoadStudio();
     }
 
     void GeneralOptionChanged(object sender, RoutedEventArgs e)
@@ -1787,8 +1805,8 @@ public sealed partial class MainWindow : Microsoft.UI.Xaml.Window
                 L.Z("目标延迟 {0} ms · 采样率 {1} Hz", data.Latency, data.Rate)
             };
             lines.AddRange(data.Events.Reverse().Select(x => string.IsNullOrWhiteSpace(x.Details)
-                ? $"{x.Time:HH:mm:ss}  {x.Kind}  {x.Summary}"
-                : $"{x.Time:HH:mm:ss}  {x.Kind}  {x.Summary}  |  {x.Details}"));
+                ? $"{x.Time:HH:mm:ss}  {L.Z(x.Kind)}  {x.Summary}"
+                : $"{x.Time:HH:mm:ss}  {L.Z(x.Kind)}  {x.Summary}  |  {x.Details}"));
             lines.Add(L.Z("时间 / 本地采集至发送 p95(ms) / 网络反馈(ms) / 采集欠载累计 / 补发过期累计"));
             lines.AddRange(data.Samples.Select(x => $"{x.Time:HH:mm:ss}  {x.LocalMs:F1}  {x.NetworkMs:F1}  {x.Underruns}  {x.Expired}"));
             await File.WriteAllLinesAsync(file.Path, lines, Encoding.UTF8);

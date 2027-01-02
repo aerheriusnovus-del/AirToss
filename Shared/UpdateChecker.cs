@@ -1,4 +1,5 @@
 using System;
+using AirToss.Core;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
@@ -165,7 +166,7 @@ internal static partial class UpdateChecker
                 currentText,
                 null,
                 targetUrl,
-                "无法识别线上版本号，请打开 GitHub 发布页查看。");
+                L.Z("无法识别线上版本号，请打开 GitHub 发布页查看。"));
         }
 
         string latestText = latest.ToString();
@@ -177,7 +178,7 @@ internal static partial class UpdateChecker
                 currentText,
                 latestText,
                 targetUrl,
-                $"发现新版本 v{latestText}（当前 v{currentText}）");
+                L.Z("发现新版本 v{0}（当前 v{1}）", latestText, currentText));
         }
 
         if (cmp < 0)
@@ -187,7 +188,7 @@ internal static partial class UpdateChecker
                 currentText,
                 latestText,
                 targetUrl,
-                $"当前版本（v{currentText}）高于线上最新版（v{latestText}），无需更新");
+                L.Z("当前版本（v{0}）高于线上最新版（v{1}），无需更新", currentText, latestText));
         }
 
         return new UpdateCheckResult(
@@ -195,7 +196,7 @@ internal static partial class UpdateChecker
             currentText,
             latestText,
             targetUrl,
-            $"已是最新版本（v{currentText}），无需重复下载");
+            L.Z("已是最新版本（v{0}），无需重复下载", currentText));
     }
 
     public static Task<UpdateCheckResult> CheckLatestAsync(string currentVersion, CancellationToken ct = default) =>
@@ -249,7 +250,7 @@ internal static partial class UpdateChecker
                     currentText,
                     null,
                     LatestReleaseUrl,
-                    "GitHub API 请求频率受限，请稍后重试或直接打开 GitHub 发布页查看");
+                    L.Z("GitHub API 请求频率受限，请稍后重试或直接打开 GitHub 发布页查看"));
             }
             if (apiResponse.StatusCode == HttpStatusCode.NotFound)
             {
@@ -258,7 +259,7 @@ internal static partial class UpdateChecker
                     currentText,
                     null,
                     LatestReleaseUrl,
-                    "当前仓库尚未发布正式版本，请稍后重试或打开发布页查看");
+                    L.Z("当前仓库尚未发布正式版本，请稍后重试或打开发布页查看"));
             }
             if (!apiResponse.IsSuccessStatusCode)
             {
@@ -267,7 +268,7 @@ internal static partial class UpdateChecker
                     currentText,
                     null,
                     LatestReleaseUrl,
-                    $"GitHub 返回异常状态（{(int)apiResponse.StatusCode}），请稍后重试或打开 GitHub 发布页查看");
+                    L.Z("GitHub 返回异常状态（{0}），请稍后重试或打开 GitHub 发布页查看", (int)apiResponse.StatusCode));
             }
 
             await using var stream = await apiResponse.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
@@ -281,7 +282,7 @@ internal static partial class UpdateChecker
                     currentText,
                     null,
                     LatestReleaseUrl,
-                    "线上暂未检测到正式稳定版本，请打开 GitHub 发布页查看");
+                    L.Z("线上暂未检测到正式稳定版本，请打开 GitHub 发布页查看"));
             }
 
             string? tag = doc.RootElement.TryGetProperty("tag_name", out var tagEl) ? tagEl.GetString() : null;
@@ -295,7 +296,7 @@ internal static partial class UpdateChecker
                 currentText,
                 null,
                 LatestReleaseUrl,
-                "连接 GitHub 检查更新超时，国内网络请检查代理或稍后重试");
+                L.Z("连接 GitHub 检查更新超时，国内网络请检查代理或稍后重试"));
         }
         catch (Exception ex) when (ex is HttpRequestException or JsonException)
         {
@@ -304,7 +305,7 @@ internal static partial class UpdateChecker
                 currentText,
                 null,
                 LatestReleaseUrl,
-                "无法连接 GitHub 检查更新，国内网络请检查代理或稍后重试");
+                L.Z("无法连接 GitHub 检查更新，国内网络请检查代理或稍后重试"));
         }
     }
 }

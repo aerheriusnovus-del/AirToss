@@ -33,12 +33,13 @@ pub(crate) struct Wsola {
 impl Wsola {
     pub(crate) fn new(rate: u32) -> Self {
         let rate_safe = rate.max(1);
-        let mut win = ((rate_safe as usize * 24) / 1000 + 1) & !1;
+        // 12 ms balances low-frequency pitch fidelity during stretches with a low always-on lookahead.
+        let mut win = ((rate_safe as usize * 12) / 1000 + 1) & !1;
         if win < 256 {
             win = 256;
         }
         let hop = win / 2;
-        let search = ((rate_safe as usize * 7) / 1000).max(32) as i64;
+        let search = ((rate_safe as usize * 5) / 1000).max(32) as i64;
         let mut window = Vec::with_capacity(win);
         for n in 0..win {
             let s = (std::f64::consts::PI * (n as f64 + 0.5) / win as f64).sin();
@@ -74,6 +75,10 @@ impl Wsola {
 
     pub(crate) fn input_latency_samples(&self) -> usize {
         self.input_latency
+    }
+
+    pub(crate) fn hop_frames(&self) -> usize {
+        self.hop
     }
 
     pub(crate) fn algorithm_delay_ms(&self) -> f64 {
@@ -129,8 +134,7 @@ impl Wsola {
         }
     }
 
-    fn ncc_at(&self, cand_start: i64, ref_l: &[f32], ref_r: &[f32]) -> f64 {
-        let taps = ref_l.len();
+    fn ncc_at(&self, cand_start: i64, taps: usize, ref_energy: f64) -> f64 {
         if taps == 0 || self.fifo.is_empty() {
             return 0.0;
         }
@@ -145,21 +149,20 @@ impl Wsola {
         }
         let mut dot = 0.0f64;
         let mut ce = 0.0f64;
-        let mut re = 0.0f64;
         for j in 0..taps {
             let s = self.fifo[base + j * XCORR_STRIDE];
-            let rl = ref_l[j] as f64;
-            let rr = ref_r[j] as f64;
+            let ref_idx = self.hop + j * XCORR_STRIDE;
+            let rl = self.prev_win_l[ref_idx] as f64;
+            let rr = self.prev_win_r[ref_idx] as f64;
             let cl = s.left as f64;
             let cr = s.right as f64;
             dot += rl * cl + rr * cr;
-            re += rl * rl + rr * rr;
             ce += cl * cl + cr * cr;
         }
-        if re <= 1e-20 || ce <= 1e-20 {
+        if ref_energy <= 1e-20 || ce <= 1e-20 {
             return 0.0;
         }
-        dot / (re * ce).sqrt()
+        dot / (ref_energy * ce).sqrt()
     }
 
     pub(crate) fn process(&mut self, out: &mut Vec<StereoSample>) {
@@ -259,19 +262,15 @@ impl Wsola {
         let min_step_start = self.prev_start + 0.5 * self.hop as f64;
 
         let taps = self.hop / XCORR_STRIDE;
-        let mut ref_l = Vec::with_capacity(taps);
-        let mut ref_r = Vec::with_capacity(taps);
         let mut ref_energy = 0.0f64;
         for t in 0..taps {
             let idx = self.hop + t * XCORR_STRIDE;
-            let l = self.prev_win_l[idx];
-            let r = self.prev_win_r[idx];
-            ref_l.push(l);
-            ref_r.push(r);
-            ref_energy += (l as f64).powi(2) + (r as f64).powi(2);
+            let l = self.prev_win_l[idx] as f64;
+            let r = self.prev_win_r[idx] as f64;
+            ref_energy += l * l + r * r;
         }
 
-        if ref_energy / (ref_l.len().max(1) as f64) < NEAR_SILENCE_MEAN_SQ || ref_l.is_empty() {
+        if taps == 0 || ref_energy / (taps as f64) < NEAR_SILENCE_MEAN_SQ {
             return target.round().max(min_step_start);
         }
 
@@ -290,11 +289,11 @@ impl Wsola {
             if cand < self.fifo_start_idx {
                 return None;
             }
-            let last_idx = cand + (ref_l.len().saturating_sub(1) as i64) * (XCORR_STRIDE as i64);
+            let last_idx = cand + (taps.saturating_sub(1) as i64) * (XCORR_STRIDE as i64);
             if last_idx >= (self.fifo_start_idx + self.fifo.len() as i64) {
                 return None;
             }
-            Some(self.ncc_at(cand, &ref_l, &ref_r))
+            Some(self.ncc_at(cand, taps, ref_energy))
         };
 
         let mut off = -search;

@@ -31,7 +31,7 @@ public sealed partial class MainWindow
             var menu = new MenuFlyout();
             foreach (var output in QuickOutput.List(state, outputs))
             {
-                var item = new MenuFlyoutItem { Text = output.Label, IsEnabled = !output.Detail.StartsWith("当前") };
+                var item = new MenuFlyoutItem { Text = output.Label, IsEnabled = !output.IsCurrent };
                 item.Click += async (_, _) =>
                 {
                     button.IsEnabled = false;
@@ -119,7 +119,7 @@ public sealed partial class MainWindow
         long capture = samples.Sum(sample => sample.NewUnderruns ?? 0);
         long expired = samples.Sum(sample => sample.NewExpired ?? 0);
         var fault = state.Events.FirstOrDefault(entry => entry.Time > cutoff &&
-            entry.Kind == "异常" && entry.Summary == "连接遇到问题");
+            entry.Kind == "异常" && entry.Summary == L.Z("连接遇到问题"));
         string window = samples.Length == 0 ? "" : L.Z("（{0:HH:mm:ss}–{1:HH:mm:ss}）", samples[0].Time, samples[^1].Time);
         DiagnosisSummary.Text = (capture > 0, expired > 0) switch
         {

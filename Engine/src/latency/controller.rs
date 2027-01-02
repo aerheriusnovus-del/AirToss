@@ -41,6 +41,8 @@ impl TransitionController {
     ) -> Self {
         let rate = rate.max(1);
         let initial_extra_ms = initial_extra_ms.min(MAX_EXTRA_MS);
+        let wsola = Wsola::new(rate);
+        let cushion_target = (wsola.hop_frames() * 3 / 2).max(rate as usize * 7 / 1000).max(320);
         Self {
             rate,
             profile,
@@ -50,11 +52,11 @@ impl TransitionController {
             prefilled: false,
             recovering: false,
             failure_reason: None,
-            wsola: Wsola::new(rate),
+            wsola,
             out_buf: VecDeque::new(),
             wsola_scratch: Vec::with_capacity(rate as usize / 20),
             dispense_credit: 0.0,
-            cushion_target: (rate as usize * 50 / 1000).max(1024),
+            cushion_target,
             cushion_ready: false,
             max_out_buf: (rate as usize * 120 / 1000).max(4096),
             drift: DriftEstimator::new(),
@@ -112,6 +114,10 @@ impl TransitionController {
 
     pub fn algorithm_delay_ms(&self) -> f64 {
         self.wsola.algorithm_delay_ms()
+    }
+
+    pub fn cushion_delay_ms(&self) -> f64 {
+        self.cushion_target as f64 * 1000.0 / self.rate as f64
     }
 
     pub fn preroll_frames(&self) -> usize {

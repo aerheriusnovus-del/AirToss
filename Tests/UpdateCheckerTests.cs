@@ -93,7 +93,7 @@ public sealed class UpdateCheckerTests
         Assert.Equal(UpdateStatus.UpToDate, result.Status);
         Assert.Equal("0.3.0", result.CurrentVersion);
         Assert.Equal("0.3.0", result.LatestVersion);
-        Assert.Contains("无需重复下载", result.Message);
+        Assert.Contains("Already on the latest version", result.Message);
     }
 
     [Fact]
@@ -104,7 +104,7 @@ public sealed class UpdateCheckerTests
         Assert.Equal(UpdateStatus.UpToDate, result.Status);
         Assert.Equal("0.3.0", result.CurrentVersion);
         Assert.Equal("0.2.0", result.LatestVersion);
-        Assert.Contains("高于线上最新版", result.Message);
+        Assert.Contains("newer than the latest online version", result.Message);
     }
 
     [Fact]
@@ -178,9 +178,9 @@ public sealed class UpdateCheckerTests
     }
 
     [Theory]
-    [InlineData(HttpStatusCode.Forbidden, "频率受限")]
-    [InlineData(HttpStatusCode.TooManyRequests, "频率受限")]
-    [InlineData(HttpStatusCode.NotFound, "尚未发布")]
+    [InlineData(HttpStatusCode.Forbidden, "rate limit")]
+    [InlineData(HttpStatusCode.TooManyRequests, "rate limit")]
+    [InlineData(HttpStatusCode.NotFound, "no stable release")]
     public async Task CheckLatestAsync_ReportsRateLimitAndNotFoundClearly(HttpStatusCode status, string expectedText)
     {
         using var handler = new StubHandler(req =>
@@ -217,7 +217,7 @@ public sealed class UpdateCheckerTests
         using var timeoutHandler = new StubHandler(_ => throw new TaskCanceledException("timed out"));
         var timedOut = await UpdateChecker.CheckLatestAsync("0.3.0", timeoutHandler);
         Assert.Equal(UpdateStatus.NetworkError, timedOut.Status);
-        Assert.Contains("超时", timedOut.Message);
+        Assert.Contains("Timed out connecting to GitHub", timedOut.Message);
 
         using var badJsonHandler = new StubHandler(req =>
             req.Method == HttpMethod.Head

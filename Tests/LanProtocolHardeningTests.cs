@@ -645,13 +645,13 @@ public sealed class LanProtocolHardeningTests
         var stale = Assert.Single(mgr.BuildSnapshots([peer]));
         Assert.False(stale.Online);
         Assert.False(stale.Active);
-        Assert.Contains("上次", stale.Status);
+        Assert.Contains("last known", stale.Status);
 
         mgr.RecordBeacon("peer-1", "Remote PC", "windows", "127.0.0.1", stub.Port);
         var beaconOnly = Assert.Single(mgr.BuildSnapshots([peer]));
         Assert.True(beaconOnly.Online);
         Assert.False(beaconOnly.Active);
-        Assert.Contains("待刷新", beaconOnly.Status);
+        Assert.Contains("pending refresh", beaconOnly.Status);
     }
 
     [Fact]
@@ -701,7 +701,7 @@ public sealed class LanProtocolHardeningTests
         using var mgr = new LanPeerManager(() => "local-pc", () => "Local", () => 47892);
 
         var badPin = await Assert.ThrowsAsync<InvalidOperationException>(() => mgr.PairAsync("127.0.0.1", stub.Port, "123456"));
-        Assert.Contains("配对码", badPin.Message);
+        Assert.Contains("pairing code", badPin.Message, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("123456", badPin.Message);
 
         status = 200;
@@ -712,12 +712,12 @@ public sealed class LanProtocolHardeningTests
 
         body = """{"protocol":2,"token":"top-secret-token-xyz","device_id":"d1"}""";
         var proto = await Assert.ThrowsAsync<InvalidOperationException>(() => mgr.PairAsync("127.0.0.1", stub.Port, "123456"));
-        Assert.Contains("协议版本", proto.Message);
+        Assert.Contains("protocol version", proto.Message, StringComparison.OrdinalIgnoreCase);
         Assert.DoesNotContain("top-secret-token-xyz", proto.Message);
 
         body = """{"token":"","device_id":"d1"}""";
         var noToken = await Assert.ThrowsAsync<InvalidOperationException>(() => mgr.PairAsync("127.0.0.1", stub.Port, "123456"));
-        Assert.Contains("授权令牌", noToken.Message);
+        Assert.Contains("authorization token", noToken.Message);
 
         body = """{"protocol":1,"token":"good-token","device_id":"d1","device_name":"PC","platform":"windows"}""";
         var paired = await mgr.PairAsync("127.0.0.1", stub.Port, "123456");

@@ -3,6 +3,7 @@ using AirToss.Core;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Media;
 
 namespace AirToss.UI;
@@ -22,10 +23,15 @@ public static class UiLocalizer
         new(typeof(ToggleSwitch), o => ((ToggleSwitch)o).OnContent, (o, v) => ((ToggleSwitch)o).OnContent = v),
         new(typeof(ToggleSwitch), o => ((ToggleSwitch)o).OffContent, (o, v) => ((ToggleSwitch)o).OffContent = v),
         new(typeof(ComboBox), o => ((ComboBox)o).Header, (o, v) => ((ComboBox)o).Header = v),
+        new(typeof(NumberBox), o => ((NumberBox)o).Header, (o, v) => ((NumberBox)o).Header = v),
+        new(typeof(Slider), o => ((Slider)o).Header, (o, v) => ((Slider)o).Header = v),
+        new(typeof(TimePicker), o => ((TimePicker)o).Header, (o, v) => ((TimePicker)o).Header = v),
+        new(typeof(DatePicker), o => ((DatePicker)o).Header, (o, v) => ((DatePicker)o).Header = v),
         new(typeof(ContentControl), o => o is ContentControl { Content: string s } ? s : null, (o, v) => ((ContentControl)o).Content = v),
         new(typeof(InfoBar), o => ((InfoBar)o).Title, (o, v) => ((InfoBar)o).Title = v),
         new(typeof(InfoBar), o => ((InfoBar)o).Message, (o, v) => ((InfoBar)o).Message = v),
         new(typeof(MenuFlyoutItem), o => ((MenuFlyoutItem)o).Text, (o, v) => ((MenuFlyoutItem)o).Text = v),
+        new(typeof(MenuFlyoutSubItem), o => ((MenuFlyoutSubItem)o).Text, (o, v) => ((MenuFlyoutSubItem)o).Text = v),
         new(typeof(MenuBarItem), o => ((MenuBarItem)o).Title, (o, v) => ((MenuBarItem)o).Title = v),
     ];
 
@@ -42,9 +48,34 @@ public static class UiLocalizer
     {
         if (!visited.Add(node)) return;
         ApplyToNode(node);
+        if (node is Button button)
+        {
+            WalkFlyout(button.Flyout, visited);
+        }
+        if (node is FrameworkElement element)
+        {
+            WalkFlyout(element.ContextFlyout, visited);
+        }
         foreach (DependencyObject child in ChildrenOf(node))
         {
             Walk(child, visited);
+        }
+    }
+
+    private static void WalkFlyout(FlyoutBase? flyout, HashSet<DependencyObject> visited)
+    {
+        if (flyout is null) return;
+        if (flyout is MenuFlyout menu)
+        {
+            foreach (var item in menu.Items)
+            {
+                if (item is DependencyObject dep) Walk(dep, visited);
+            }
+            return;
+        }
+        if (flyout is Flyout { Content: DependencyObject content })
+        {
+            Walk(content, visited);
         }
     }
 
@@ -90,7 +121,7 @@ public static class UiLocalizer
             {
                 if (rule.Get(node) is string value && !string.IsNullOrWhiteSpace(value))
                 {
-                    original = value;
+                    original = L.CanonicalKey(value);
                     saved[key] = original;
                 }
                 else continue;
@@ -101,14 +132,14 @@ public static class UiLocalizer
         if (ToolTipService.GetToolTip(node) is string tip && !string.IsNullOrWhiteSpace(tip))
         {
             const string tipKey = "__tooltip";
-            if (!saved.TryGetValue(tipKey, out var origTip)) saved[tipKey] = origTip = tip;
+            if (!saved.TryGetValue(tipKey, out var origTip)) saved[tipKey] = origTip = L.CanonicalKey(tip);
             ToolTipService.SetToolTip(node, L.Z(origTip));
         }
         string autoName = AutomationProperties.GetName(node);
         if (!string.IsNullOrWhiteSpace(autoName))
         {
             const string autoKey = "__automation_name";
-            if (!saved.TryGetValue(autoKey, out var origAuto)) saved[autoKey] = origAuto = autoName;
+            if (!saved.TryGetValue(autoKey, out var origAuto)) saved[autoKey] = origAuto = L.CanonicalKey(autoName);
             AutomationProperties.SetName(node, L.Z(origAuto));
         }
     }

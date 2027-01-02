@@ -13,6 +13,7 @@ internal sealed class TrayMenu : ToolStripDropDown
     TrayPanel? panel;
     int panelDpi;
     bool panelDark;
+    string? panelLanguage;
 
     public TrayMenu(Func<Panel> readState, Func<Task<StudioView>> readStudio,
         Action<Command> run, Action open, Action settings, Action quit)
@@ -34,11 +35,14 @@ internal sealed class TrayMenu : ToolStripDropDown
     {
         bool darkNow = TrayPanel.IsDarkTheme();
         BackColor = TrayPanel.Surface;
-        if (panel == null || panelDpi != DeviceDpi || panelDark != darkNow)
+        string languageNow = L.CurrentLanguage;
+        AccessibleName = L.Z("AirToss 快捷控制");
+        if (panel == null || panelDpi != DeviceDpi || panelDark != darkNow || panelLanguage != languageNow)
         {
             if (Items.Count > 0) Items[0].Dispose();
             panelDpi = DeviceDpi;
             panelDark = darkNow;
+            panelLanguage = languageNow;
             panel = new TrayPanel(
                 panelDpi,
                 run,
@@ -94,7 +98,7 @@ internal sealed class TrayMenu : ToolStripDropDown
         foreach (var output in QuickOutput.List(readState(), studio))
         {
             var item = outputs.Items.Add(output.Label);
-            item.Enabled = !output.Detail.StartsWith("当前");
+            item.Enabled = !output.IsCurrent;
             item.Click += (_, _) => run(output.Command);
         }
         if (outputs.Items.Count == 0) outputs.Items.Add(L.Z("当前没有可用播放设备")).Enabled = false;

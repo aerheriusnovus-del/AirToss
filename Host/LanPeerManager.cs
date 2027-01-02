@@ -255,7 +255,7 @@ internal sealed class LanPeerManager : IDisposable
             else
             {
                 string status = cached is not null
-                    ? (freshBeacon ? "在线（状态待刷新）" : $"离线/上次已知：{cached.State.Status}")
+                    ? (freshBeacon ? L.Z("在线（状态待刷新）") : L.Z("离线/上次已知：{0}", cached.State.Status))
                     : (freshBeacon ? L.Z("在线（点击刷新状态）") : L.Z("离线或未响应"));
                 map[saved.DeviceId] = new LanPeerSnapshot(
                     saved.DeviceId, saved.Name, saved.Platform, ep.Host, ep.Port,
@@ -484,9 +484,9 @@ internal sealed class LanPeerManager : IDisposable
             throw new InvalidOperationException(L.Z("对方未返回有效的配对响应（非 JSON）：请确认地址和端口指向 AirToss 局域网中枢。"));
         }
         if (reply?.Protocol is { } proto && proto != LanControlProtocol.ProtocolVersion)
-            throw new InvalidOperationException($"协议版本不兼容（对方 protocol={proto}，当前支持 {LanControlProtocol.ProtocolVersion}），请升级或核对 AirToss 版本。");
+            throw new InvalidOperationException(L.Z("协议版本不兼容（对方 protocol={0}，当前支持 {1}），请升级或核对 AirToss 版本。", proto, LanControlProtocol.ProtocolVersion));
         if (reply is null || string.IsNullOrWhiteSpace(reply.Token))
-            throw new InvalidOperationException("配对成功但对方未返回授权令牌：可能版本不兼容，请确认对方为兼容的 AirToss（协议 v1）。");
+            throw new InvalidOperationException(L.Z("配对成功但对方未返回授权令牌：可能版本不兼容，请确认对方为兼容的 AirToss（协议 v1）。"));
         if (string.IsNullOrWhiteSpace(reply.DeviceId))
             throw new InvalidOperationException(L.Z("对方返回的数据不完整（缺少设备标识）：请确认对方为兼容的 AirToss。"));
         return new LanSavedPeer(
@@ -505,7 +505,7 @@ internal sealed class LanPeerManager : IDisposable
         {
             400 => L.Z("配对请求格式错误（HTTP 400）：请确认对方为兼容的 AirToss 版本后重试。"),
             401 => L.Z("对方拒绝访问（HTTP 401）：请重新配对。"),
-            403 => "配对码不正确（HTTP 403）：请核对对方屏幕上显示的最新 6 位配对码后重试。",
+            403 => L.Z("配对码不正确（HTTP 403）：请核对对方屏幕上显示的最新 6 位配对码后重试。"),
             404 => L.Z("对方返回错误 404：该地址可能不是 AirToss 中枢或端口错误（当前端口 {0}，默认端口 {1}）。", port, LanControlProtocol.ControlPort),
             429 => L.Z("配对失败次数过多（HTTP 429）：请 1 分钟后重试。"),
             503 => L.Z("对方正忙（HTTP 503）：对方可能正在保存配置或暂时无响应，请稍后重试。"),

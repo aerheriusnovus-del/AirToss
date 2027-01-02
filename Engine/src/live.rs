@@ -61,6 +61,7 @@ pub struct Metrics {
     pub receiver_latency_ms: f64,
     pub algorithm_latency_ms: f64,
     pub estimated_effective_latency_ms: f64,
+    pub smooth_min_ms: f64,
     pub user_target_ms: f64,
     pub latency_state: String,
     pub latency_request_id: Option<String>,
@@ -71,7 +72,6 @@ struct LatencyCtrlStatus {
     phase: String,
     algorithm: String,
     rate_ratio: f64,
-    error_ms: f64,
     eta_ms: f64,
     drift_ppm: f64,
     is_settled: bool,
@@ -269,6 +269,41 @@ impl State {
         self.session_base_ms + f64::from(self.commanded_extra_ms)
     }
 
+    fn smooth_min_ms(&self) -> f64 {
+        let base_ms = self.target as f64 * 1000.0 / f64::from(self.rate.max(1));
+        self.receiver_latency_ms + self.algorithm_latency_ms + base_ms
+    }
+
+    fn floor_clamped(&self) -> bool {
+        self.prefill_completed && self.user_target_ms() < self.smooth_min_ms() - FLOOR_TARGET_TOLERANCE_MS
+    }
+
+    fn resolved_latency_state(
+        &self,
+        phase: LatencyPhase,
+        controller_failure: Option<String>,
+    ) -> (String, bool, Option<String>) {
+        if self.floor_clamped() {
+            let reason = format!(
+                "目标 {:.0} ms 低于当前平滑下限约 {:.0} ms（音箱缓冲与算法固定延迟），已平滑降至最低可达延迟",
+                self.user_target_ms(),
+                self.smooth_min_ms().ceil()
+            );
+            let state_phase = if phase == LatencyPhase::Stable {
+                LatencyPhase::Failed
+            } else {
+                phase
+            };
+            (state_phase.as_str().to_owned(), false, Some(reason))
+        } else {
+            (
+                phase.as_str().to_owned(),
+                phase == LatencyPhase::Stable,
+                controller_failure,
+            )
+        }
+    }
+
     fn desired_queue_total_frames(&self, user_target_ms: f64) -> usize {
         let rate = f64::from(self.rate.max(1));
         let base_ms = self.target as f64 * 1000.0 / rate;
@@ -333,6 +368,7 @@ impl State {
         self.frames.push_back(frame);
     }
 }
+const FLOOR_TARGET_TOLERANCE_MS: f64 = 1.5;
 const INTERNAL_RETARGET_DEADBAND_MS: u32 = 5;
 const INTERNAL_RETARGET_COOLDOWN_SECS: f64 = 1.8;
 
@@ -530,23 +566,23 @@ impl CaptureLatencyDriver {
             s.metrics.algorithm_latency_ms = self.fixed_latency_control_ms;
         }
         s.sample_queue_frames_at(s.frames.len(), now_ns);
-        let error_ms = self
-            .controller
-            .error_ms(plan.control_queue_frames, plan.base_target_frames);
         let eta_ms = self
             .controller
             .eta_ms(plan.control_queue_frames, plan.base_target_frames);
         s.extra_target_ms = f64::from(self.commanded_extra_ms);
         s.applied_generation = self.current_applied_generation;
+        let (phase, is_settled, failure_reason) = s.resolved_latency_state(
+            self.controller.phase(),
+            self.controller.failure_reason().map(str::to_owned),
+        );
         s.latency_ctrl = Some(LatencyCtrlStatus {
-            phase: self.controller.phase().as_str().to_owned(),
+            phase,
             algorithm: self.controller.backend().as_str().to_owned(),
             rate_ratio: self.controller.ratio(),
-            error_ms,
             eta_ms,
             drift_ppm: self.controller.drift_ppm(),
-            is_settled: self.controller.phase() == LatencyPhase::Stable,
-            failure_reason: self.controller.failure_reason().map(str::to_owned),
+            is_settled,
+            failure_reason,
             request_id: self.controller.request_id().map(str::to_owned),
         });
     }
@@ -814,6 +850,7 @@ impl Loopback {
             buffered_queue_ms: buffered_ms,
             receiver_latency_ms: s.receiver_latency_ms,
             estimated_effective_latency_ms: estimated,
+            smooth_min_ms: s.smooth_min_ms(),
             user_target_ms: s.user_target_ms(),
             is_settled: ctrl.is_settled,
             applied_generation: s.applied_generation,
@@ -1024,6 +1061,7 @@ impl Loopback {
         metrics.algorithm_latency_ms = s.algorithm_latency_ms;
         metrics.receiver_latency_ms = s.receiver_latency_ms;
         metrics.estimated_effective_latency_ms = estimated;
+        metrics.smooth_min_ms = s.smooth_min_ms();
         metrics.user_target_ms = s.user_target_ms();
         if let Some(ctrl) = &s.latency_ctrl {
             metrics.latency_state = ctrl.phase.clone();
@@ -1271,7 +1309,8 @@ fn capture(
         None,
     );
     let sinc_delay_ms = resampler.output_delay() as f64 * 1000.0 / f64::from(stream_rate.max(1));
-    let fixed_algorithm_delay_ms = sinc_delay_ms + controller.algorithm_delay_ms();
+    let fixed_algorithm_delay_ms =
+        sinc_delay_ms + controller.algorithm_delay_ms() + controller.cushion_delay_ms();
     let mut produced: Vec<StereoSample> = Vec::with_capacity(chunk * 2);
     let capture_clock = Instant::now();
     let mut driver = CaptureLatencyDriver::new(
@@ -1698,7 +1737,6 @@ mod tests {
                 phase: "Transitioning".into(),
                 algorithm: "time_stretch".into(),
                 rate_ratio: 1.04,
-                error_ms: 99.0,
                 eta_ms: 500.0,
                 drift_ppm: 2.0,
                 is_settled: false,
@@ -1744,6 +1782,64 @@ mod tests {
         let floor_q = s.desired_queue_total_frames(s.user_target_ms());
         assert_eq!(floor_q, s.target, "minimum queue must never drop below local base cushion");
         assert_eq!(s.desired_controller_extra_ms(s.user_target_ms()), 0);
+    }
+
+    #[test]
+    fn target_below_fixed_pipeline_floor_never_reports_false_settled() {
+        let source = source();
+        let mut s = source.state.lock().unwrap();
+        s.session_base_ms = 120.0;
+        s.commanded_extra_ms = 60;
+        s.receiver_latency_ms = 120.0;
+        s.algorithm_latency_ms = 87.0;
+        s.target = (s.rate as usize * 10 / 1000).max(1);
+        let floor_ms = s.smooth_min_ms();
+        assert!((floor_ms - 217.0).abs() < 0.01, "floor={floor_ms}");
+        assert!((s.user_target_ms() - 180.0).abs() < 1e-9);
+
+        let (prefill_phase, _, prefill_reason) = s.resolved_latency_state(LatencyPhase::Stable, None);
+        assert_eq!(prefill_phase, "Stable");
+        assert!(prefill_reason.is_none(), "prefill must not be floor-clamped yet");
+
+        s.prefill_completed = true;
+        assert!(s.floor_clamped());
+        let (draining_phase, draining_settled, draining_reason) =
+            s.resolved_latency_state(LatencyPhase::Transitioning, None);
+        assert_eq!(draining_phase, "Transitioning");
+        assert!(!draining_settled);
+        assert!(draining_reason.is_some());
+
+        let (phase, settled, reason) = s.resolved_latency_state(LatencyPhase::Stable, None);
+        assert_eq!(phase, "Failed");
+        assert!(!settled);
+        assert!(reason.as_deref().unwrap_or("").contains("平滑下限"));
+        s.latency_ctrl = Some(LatencyCtrlStatus {
+            phase,
+            algorithm: "time_stretch".into(),
+            rate_ratio: 1.0,
+            eta_ms: 0.0,
+            drift_ppm: 0.0,
+            is_settled: settled,
+            failure_reason: reason,
+            request_id: Some("req-floor".into()),
+        });
+        let target_len = s.target;
+        s.frames.resize(target_len, Frame { left: 0.0, right: 0.0, qpc: 0 });
+        s.smoothed_queue_frames = s.target as f64;
+        drop(s);
+        let view = source.latency_status().unwrap();
+        assert_eq!(view.phase, "Failed");
+        assert!(!view.is_settled);
+        assert!((view.smooth_min_ms - 217.0).abs() < 0.01);
+        assert!((view.applied_extra_ms - 97.0).abs() < 0.1, "applied={}", view.applied_extra_ms);
+
+        let mut s = source.state.lock().unwrap();
+        s.commanded_extra_ms = 120;
+        assert!(!s.floor_clamped());
+        let (ok_phase, ok_settled, ok_reason) = s.resolved_latency_state(LatencyPhase::Stable, None);
+        assert_eq!(ok_phase, "Stable");
+        assert!(ok_settled);
+        assert!(ok_reason.is_none());
     }
 
     #[test]
@@ -2531,7 +2627,7 @@ mod live_pipeline_sim_tests {
             wake_frames: 480,
             setup_ms: 600,
             seconds: 22,
-            changes: &[(5000, 180), (11000, 80), (16000, 120)],
+            changes: &[(5000, 180), (11000, 60), (16000, 40)],
         };
         let r = run_sim(cfg);
         println!(
@@ -2555,14 +2651,13 @@ mod live_pipeline_sim_tests {
         let (est, phase) = at(10);
         assert_eq!(phase, "Stable");
         assert!((est - 300.0).abs() <= 1.0, "raised est={est}");
-        // 300 -> 200 ms: below the physical floor (receiver 120 + fixed pipeline + base 10);
-        // the estimate must stay honest at the floor instead of pretending to reach 200.
+        // 300 -> 180 ms downward reaches target now that fixed pipeline overhead is lower.
         let (est, phase) = at(15);
         assert_eq!(phase, "Stable");
-        assert!((200.0..215.0).contains(&est), "floor est={est}");
-        // Back up to 240 ms.
+        assert!((est - 180.0).abs() <= 1.5, "lowered est={est}");
+        // 180 -> 160 ms still stays above the floor and converges.
         let (est, phase) = at(21);
         assert_eq!(phase, "Stable");
-        assert!((est - 240.0).abs() <= 1.0, "restored est={est}");
+        assert!((est - 160.0).abs() <= 1.5, "deeply lowered est={est}");
     }
 }

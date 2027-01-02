@@ -14,8 +14,13 @@ internal sealed partial class TrayHost
     WebHubServer? webHubLoopbackServer;
     WebHubServer? webHubLanServer;
     X509Certificate2? webHubLanCertificate;
-    string webHubLoopbackStatus = "";
-    string webHubLanStatus = "";
+    string webHubLoopbackStatusKey = "", webHubLanStatusKey = "";
+    string? webHubLoopbackStatusArg, webHubLanStatusArg;
+
+    string FormatWebHubStatus(string key, string? arg) =>
+        key.Length == 0 ? "" : arg is null ? L.Z(key) : L.Z(key, arg);
+    string WebHubLoopbackStatus => FormatWebHubStatus(webHubLoopbackStatusKey, webHubLoopbackStatusArg);
+    string WebHubLanStatus => FormatWebHubStatus(webHubLanStatusKey, webHubLanStatusArg);
     string? lastWebHubLanErrorKey;
     FormsTimer? webHubTimer;
     bool webHubBackgroundRefreshBusy;
@@ -86,13 +91,15 @@ internal sealed partial class TrayHost
                 BindAddress = IPAddress.Loopback,
                 Port = port
             }, msg => journal.AddDiagnosticLog("网页中枢", msg));
-            webHubLoopbackStatus = L.Z("运行中 · {0}", webHubLoopbackServer.BaseUrl);
+            webHubLoopbackStatusKey = "运行中 · {0}";
+            webHubLoopbackStatusArg = webHubLoopbackServer.BaseUrl;
             journal.Add("网页中枢", L.Z("本机网页中枢已启动"), L.Z("仅绑定 Loopback：{0}", webHubLoopbackServer.BaseUrl));
         }
         catch (Exception ex)
         {
             webHubLoopbackServer = null;
-            webHubLoopbackStatus = L.Z("启动失败：{0}", ex.Message);
+            webHubLoopbackStatusKey = "启动失败：{0}";
+            webHubLoopbackStatusArg = ex.Message;
             journal.Add("提醒", L.Z("网页中枢未能启动"), ex.Message);
         }
     }
@@ -101,7 +108,8 @@ internal sealed partial class TrayHost
     {
         webHubLoopbackServer?.Dispose();
         webHubLoopbackServer = null;
-        webHubLoopbackStatus = L.Z("已关闭（Loopback 未监听）");
+        webHubLoopbackStatusKey = "已关闭（Loopback 未监听）";
+        webHubLoopbackStatusArg = null;
     }
 
     void StartWebHubLan(bool initializing = false)
@@ -128,9 +136,10 @@ internal sealed partial class TrayHost
                 LanPrivateProfileCheck = WebHubTls.IsPrivateNetworkProfile
             }, msg => journal.AddDiagnosticLog("网页中枢", msg));
             webHubLanCertificate = cert;
-            webHubLanStatus = L.Z("HTTPS 运行中 · 端口 {0}", webHubLanServer.Port);
+            webHubLanStatusKey = "HTTPS 运行中 · 端口 {0}";
+            webHubLanStatusArg = webHubLanServer.Port.ToString();
             lastWebHubLanErrorKey = null;
-            journal.Add("网页中枢", L.Z("局域网 HTTPS 网页中枢已启动"), webHubLanStatus);
+            journal.Add("网页中枢", L.Z("局域网 HTTPS 网页中枢已启动"), WebHubLanStatus);
         }
         catch (Exception ex)
         {
@@ -138,7 +147,8 @@ internal sealed partial class TrayHost
             webHubLanServer = null;
             webHubLanCertificate?.Dispose();
             webHubLanCertificate = null;
-            webHubLanStatus = L.Z("未启动：{0}", ex.Message);
+            webHubLanStatusKey = "未启动：{0}";
+            webHubLanStatusArg = ex.Message;
             string key = ex.Message;
             if (!initializing && lastWebHubLanErrorKey != key)
             {
@@ -148,13 +158,14 @@ internal sealed partial class TrayHost
         }
     }
 
-    void StopWebHubLan(string? status = null)
+    void StopWebHubLan(string? statusKey = null)
     {
         webHubLanServer?.Dispose();
         webHubLanServer = null;
         webHubLanCertificate?.Dispose();
         webHubLanCertificate = null;
-        webHubLanStatus = status ?? L.Z("LAN 已关闭");
+        webHubLanStatusKey = statusKey ?? "LAN 已关闭";
+        webHubLanStatusArg = null;
     }
 
     void WatchWebHubLanProfile()
@@ -166,10 +177,14 @@ internal sealed partial class TrayHost
         {
             if (webHubLanServer is not null)
             {
-                StopWebHubLan(L.Z("已停止：网络配置文件不再是 Private（专用网络）"));
+                StopWebHubLan("已停止：网络配置文件不再是 Private（专用网络）");
                 journal.Add("提醒", L.Z("已自动停止局域网网页中枢"), L.Z("当前 Windows 网络配置文件已变为非 Private。"));
             }
-            else webHubLanStatus = L.Z("已停止：当前网络不是 Private（专用网络）");
+            else
+            {
+                webHubLanStatusKey = "已停止：当前网络不是 Private（专用网络）";
+                webHubLanStatusArg = null;
+            }
             return;
         }
         if (webHubLanServer is null) StartWebHubLan();
@@ -212,7 +227,8 @@ internal sealed partial class TrayHost
     WebHubPanelInfo BuildWebHubPanelInfo()
     {
         if (webHub is null)
-            return new WebHubPanelInfo(settings.WebHubEnabled, false, "", L.Z("未初始化"), settings.WebHubLanEnabled, false, "", webHubLanStatus.Length > 0 ? webHubLanStatus : L.Z("LAN 未启用（需 HTTPS 证书与 Private 专用网络）"),
+            return new WebHubPanelInfo(settings.WebHubEnabled, false, "", L.Z("未初始化"), settings.WebHubLanEnabled, false, "",
+                WebHubLanStatus.Length > 0 ? WebHubLanStatus : L.Z("LAN 未启用（需 HTTPS 证书与 Private 专用网络）"),
                 settings.WebHubCertificateThumbprint, 0, 0, [], []);
         var pending = webHub.Auth.GetPendingPairings()
             .Select(p => new WebHubPendingItem(p.PairingId, p.DeviceName, p.RemoteIp, p.ExpiresAt, p.Approved)).ToArray();
@@ -225,11 +241,11 @@ internal sealed partial class TrayHost
             settings.WebHubEnabled,
             webHubLoopbackServer is not null,
             loopUrl,
-            webHubLoopbackStatus.Length > 0 ? webHubLoopbackStatus : L.Z("未启用（默认关闭，仅绑定 127.0.0.1）"),
+            WebHubLoopbackStatus.Length > 0 ? WebHubLoopbackStatus : L.Z("未启用（默认关闭，仅绑定 127.0.0.1）"),
             settings.WebHubLanEnabled,
             webHubLanServer is not null,
             lanUrl,
-            webHubLanStatus.Length > 0 ? webHubLanStatus : L.Z("LAN 未启用（需 HTTPS 证书与 Private 专用网络）"),
+            WebHubLanStatus.Length > 0 ? WebHubLanStatus : L.Z("LAN 未启用（需 HTTPS 证书与 Private 专用网络）"),
             settings.WebHubCertificateThumbprint,
             pending.Length,
             devices.Count(d => !d.Revoked),
@@ -253,7 +269,7 @@ internal sealed partial class TrayHost
                 else StopWebHubLoopback();
                 PersistSettings();
                 if (settings.WebHubEnabled && webHubLoopbackServer is null)
-                    throw new InvalidOperationException(webHubLoopbackStatus);
+                    throw new InvalidOperationException(WebHubLoopbackStatus);
                 return new();
             }
             case "web-hub-lan-toggle":
@@ -272,7 +288,7 @@ internal sealed partial class TrayHost
                 {
                     settings.WebHubLanEnabled = false;
                     PersistSettings();
-                    throw new InvalidOperationException(webHubLanStatus);
+                    throw new InvalidOperationException(WebHubLanStatus);
                 }
                 PersistSettings();
                 return new();
@@ -308,7 +324,7 @@ internal sealed partial class TrayHost
                     PersistSettings();
                 }
                 string url = webHubLoopbackServer?.BaseUrl
-                    ?? throw new InvalidOperationException(webHubLoopbackStatus);
+                    ?? throw new InvalidOperationException(WebHubLoopbackStatus);
                 Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
                 return new();
             }
@@ -475,7 +491,8 @@ sealed class LanPeerManagerAndroidTransport(LanPeerManager manager, Func<LanSave
         {
             return await manager.SendPostAsync(peer, path, body).ConfigureAwait(false);
         }
-        catch (InvalidOperationException ex) when (ex.Message.Contains("占用", StringComparison.Ordinal) || ex.Message.Contains("使用", StringComparison.Ordinal))
+        catch (InvalidOperationException ex) when (ex.Message.Contains("占用", StringComparison.Ordinal) || ex.Message.Contains("使用", StringComparison.Ordinal) ||
+            ex.Message.Contains("occupied", StringComparison.OrdinalIgnoreCase) || ex.Message.Contains("in use", StringComparison.OrdinalIgnoreCase))
         {
             throw new WebHubException(409, "OccupiedConflict", ex.Message, false);
         }

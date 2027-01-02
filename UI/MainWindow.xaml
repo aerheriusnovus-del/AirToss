@@ -1731,13 +1731,15 @@
                     </Grid.ColumnDefinitions>
                     <StackPanel VerticalAlignment="Center">
                       <TextBlock Text="平滑切换音质模式" Style="{StaticResource CardHeading}"/>
-                      <TextBlock Text="音质 2.5% · 平衡 5%（默认）· 快速 10% · 重采样降级（有变调）" Style="{StaticResource Subtle}" TextWrapping="Wrap"/>
+                      <TextBlock Text="瞬时断开：短暂断音重连不变调 · 无感长用时 1.2% · 音质优先 2.5% · 平衡 5% · 快速平滑 10% · 重采样降级（有变调）" Style="{StaticResource Subtle}" TextWrapping="Wrap"/>
                     </StackPanel>
                     <ComboBox x:Name="LatencySmoothProfilePicker" Grid.Column="1" SelectionChanged="LatencySmoothProfileChanged"
                               AutomationProperties.Name="平滑切换音质模式">
-                      <ComboBoxItem Content="音质优先" Tag="quality"/>
+                      <ComboBoxItem Content="瞬时断开切换" Tag="instant"/>
+                      <ComboBoxItem Content="无感长用时切换" Tag="gentle"/>
+                      <ComboBoxItem Content="快速平滑" Tag="fast"/>
                       <ComboBoxItem Content="平衡" Tag="balanced"/>
-                      <ComboBoxItem Content="快速" Tag="fast"/>
+                      <ComboBoxItem Content="音质优先" Tag="quality"/>
                       <ComboBoxItem Content="重采样降级" Tag="resample"/>
                     </ComboBox>
                   </Grid>

@@ -1,3 +1,5 @@
+using AirToss.Core;
+
 namespace AirToss;
 
 internal record OutputDevice(string Id, string Name, bool Cable, bool Auxiliary, bool Speaker);
@@ -14,7 +16,7 @@ internal record EqProfile(bool Enabled, double Preamp, double[] Bands)
     {
         if (Bands is not { Length: 10 } || new[] { Preamp }.Concat(Bands).Any(x => !double.IsFinite(x) || Math.Abs(x) > 12))
         {
-            throw new ArgumentException("增益必须在 −12 到 +12 dB 之间。");
+            throw new ArgumentException(L.Z("增益必须在 −12 到 +12 dB 之间。"));
         }
     }
 }
@@ -45,7 +47,7 @@ internal record StudioView(
     string? RouteWarning = null,
     bool DirectSpeakerConflict = false);
 
-internal record QuickOutput(string Name, string Detail, Command Command)
+internal record QuickOutput(string Name, string Detail, Command Command, bool IsCurrent = false)
 {
     public string Label => Detail.Length == 0 ? Name : $"{Name} · {Detail}";
 
@@ -54,11 +56,17 @@ internal record QuickOutput(string Name, string Detail, Command Command)
         var entries = new List<QuickOutput>();
         var local = studio.Outputs.Where(d => !d.Cable && !d.Auxiliary).ToArray();
         if (local.FirstOrDefault(d => d.Id == studio.PreviousLocalOutput && d.Id != studio.DefaultOutput) is { } previous)
-            entries.Add(new("上一个本地输出", previous.Name, new("switch-local-output", previous.Id)));
-        entries.AddRange(panel.Devices.Where(d => d.Complete).Select(d => new QuickOutput(d.Name,
-            panel.Active && panel.Current == d.Id ? "当前 HomePod" : "HomePod", new("connect", d.Id))));
-        entries.AddRange(local.Select(d => new QuickOutput(d.Name,
-            !panel.Active && d.Id == studio.DefaultOutput ? "当前输出" : "", new("switch-local-output", d.Id))));
+            entries.Add(new(L.Z("上一个本地输出"), previous.Name, new("switch-local-output", previous.Id)));
+        entries.AddRange(panel.Devices.Where(d => d.Complete).Select(d =>
+        {
+            bool current = panel.Active && panel.Current == d.Id;
+            return new QuickOutput(d.Name, current ? L.Z("当前 HomePod") : "HomePod", new("connect", d.Id), current);
+        }));
+        entries.AddRange(local.Select(d =>
+        {
+            bool current = !panel.Active && d.Id == studio.DefaultOutput;
+            return new QuickOutput(d.Name, current ? L.Z("当前输出") : "", new("switch-local-output", d.Id), current);
+        }));
         return entries.ToArray();
     }
 }
@@ -78,7 +86,7 @@ internal static class Chord
             k is 16 or 17 or 18 or 91 or 92 or >= 160 and <= 165 ||
             (m == 0 && k is not (>= 112 and <= 135)))
         {
-            throw new ArgumentException("请按下带修饰键的组合键，或单独使用功能键。");
+            throw new ArgumentException(L.Z("请按下带修饰键的组合键，或单独使用功能键。"));
         }
         return (m, k);
     }
@@ -87,7 +95,7 @@ internal static class Chord
     {
         if (string.IsNullOrEmpty(value))
         {
-            return "未设置";
+            return L.Z("未设置");
         }
 
         var (m, k) = Parse(value);

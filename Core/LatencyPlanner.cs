@@ -15,7 +15,7 @@ public sealed record EngineCapabilities(
         0, 380, ["resample"], false, false, [44100, 48000], ["resample"]);
 
     public static EngineCapabilities Current { get; } = new(
-        2, 2000, ["resample", "time_stretch", "silence"], true, true, [44100, 48000], ["quality", "balanced", "fast", "resample"]);
+        2, 2000, ["resample", "time_stretch", "silence"], true, true, [44100, 48000], ["quality", "balanced", "fast", "gentle", "resample"]);
 
     public static EngineCapabilities Parse(JsonElement item)
     {
@@ -61,6 +61,7 @@ public sealed record LatencyTransitionInfo(
     public double? TargetTotalMs { get; init; }
     public double? Progress { get; init; }
     public double? LastStableEffectiveMs { get; init; }
+    public double? SmoothMinMs { get; init; }
     public string EstimateQuality { get; init; } = "unknown";
     public string? JobId { get; init; }
     public string? SupersededBy { get; init; }
@@ -137,9 +138,11 @@ public sealed record DelayTransitionReport(
         _ => Status
     };
 
+    public static string? DisplayFailureReason(string? reason) => LatencyReasonText.Localize(reason);
+
     public string ToReadableText() =>
         L.Z("AirToss 延迟切换报告{0}", Environment.NewLine) +
-        L.Z("结果：{0}{1}{2}", StatusLabel, (Status == "failed" && FailureReason is not null ? L.Z("（{0}）", FailureReason) : ""), Environment.NewLine) +
+        L.Z("结果：{0}{1}{2}", StatusLabel, (Status == "failed" && FailureReason is not null ? L.Z("（{0}）", DisplayFailureReason(FailureReason)) : ""), Environment.NewLine) +
         L.Z("目标：{0} → {1} ms（会话基座 {2} ms，附加目标 {3} ms）{4}", OldTargetMs, NewTargetMs, BaseLatencyMs, ExtraTargetMs, Environment.NewLine) +
         L.Z("来源：{0} · 音质模式：{1} · 算法：{2}{3}", Origin, Profile, (string.IsNullOrWhiteSpace(Algorithm) ? "—" : Algorithm), Environment.NewLine) +
         L.Z("请求时间：{0:yyyy-MM-dd HH:mm:ss.fff}{1}", RequestedAtUtc.ToLocalTime(), Environment.NewLine) +
@@ -150,6 +153,25 @@ public sealed record DelayTransitionReport(
         (MaxQueueMs is { } mq ? L.Z("过渡中最大队列：{0:F1} ms{1}", mq, Environment.NewLine) : "") +
         (UnderrunsAtStart is { } u0 && UnderrunsAtEnd is { } u1 ? L.Z("期间新增欠载：{0}{1}", Math.Max(0, u1 - u0), Environment.NewLine) : "") +
         L.Z("transition_id：{0} · job_id：{1} · session_id：{2}", RequestId, JobId ?? "—", ConnectionId);
+}
+
+public static class LatencyReasonText
+{
+    private static readonly System.Text.RegularExpressions.Regex FloorReason = new(
+        @"^目标 (\d+) ms 低于当前平滑下限约 (\d+) ms（音箱缓冲与算法固定延迟），已平滑降至最低可达延迟$",
+        System.Text.RegularExpressions.RegexOptions.Compiled | System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
+    /// <summary>Localizes engine failure reasons at display time so switching UI language does not leave mixed text.</summary>
+    public static string? Localize(string? reason)
+    {
+        if (string.IsNullOrWhiteSpace(reason)) return reason;
+        string canonical = L.CanonicalKey(reason);
+        if (L.IsChinese) return canonical;
+        var match = FloorReason.Match(canonical);
+        return match.Success
+            ? L.Z("目标 {0} ms 低于当前平滑下限约 {1} ms（音箱缓冲与算法固定延迟），已平滑降至最低可达延迟", match.Groups[1].Value, match.Groups[2].Value)
+            : L.Z(canonical);
+    }
 }
 
 public enum LatencyPlanKind { None, Smooth, Reconfigure }
@@ -184,6 +206,8 @@ public static class TransitionPlanner
     {
         if (state is not (PlaybackState.Streaming or PlaybackState.Standby))
             return new(LatencyPlanKind.None, 0, L.Z("当前不在稳定播放状态"));
+        if (profile == "instant")
+            return new(LatencyPlanKind.Reconfigure, 0, L.Z("已选择瞬时断开切换（非无缝）"));
         if (!endpointUnchanged)
             return new(LatencyPlanKind.Reconfigure, 0, L.Z("采集端点变化"));
         if (!sampleRateUnchanged)

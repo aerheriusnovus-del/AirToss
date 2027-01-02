@@ -3,7 +3,7 @@ using System.Text.Json;
 
 namespace AirToss.Core;
 
-public sealed class HubRevisionConflictException(long expected, long actual) : InvalidOperationException($"状态版本冲突（期望 {expected}，当前 {actual}），请刷新后重试。")
+public sealed class HubRevisionConflictException(long expected, long actual) : InvalidOperationException(L.Z("状态版本冲突（期望 {0}，当前 {1}），请刷新后重试。", expected, actual))
 {
     public long Expected { get; } = expected;
     public long Actual { get; } = actual;

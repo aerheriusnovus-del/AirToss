@@ -75,7 +75,9 @@ public sealed partial class MainWindow
         DelayTransportValue.Text = $"{latest?.LocalMs?.ToString("F1") ?? "—"} ms / {latest?.NetworkMs?.ToString("F1") ?? "—"} ms";
         DelayFailureValue.Text = state.LatencyFailureReason ?? L.Z("无");
 
-        var activity = state.Events.FirstOrDefault(e => e.Kind is "延迟" or "设置" && (e.Kind == "延迟" || e.Summary.Contains("延迟")));
+        string latencyWord = L.Z("延迟");
+        var activity = state.Events.FirstOrDefault(e => e.Kind is "延迟" or "设置" &&
+            (e.Kind == "延迟" || e.Summary.Contains(latencyWord, StringComparison.OrdinalIgnoreCase) || e.Summary.Contains("latency", StringComparison.OrdinalIgnoreCase)));
         DelayActivity.Text = activity == null ? L.Z("等待调整记录") : $"{activity.Time:HH:mm:ss}  {activity.Summary}  {activity.Details}";
         DelayReportPreview.Text = state.LatencyReportText is { Length: > 0 } report
             ? report.Length > 520 ? report[..520] + "…" : report

@@ -244,9 +244,9 @@ public sealed class WebHubAuthManager : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         string ip = string.IsNullOrWhiteSpace(remoteIp) ? "unknown" : remoteIp;
         if (!_pairRequestLimiter.TryAcquire(ip))
-            throw new WebHubException(429, "rate_limited", "配对请求过于频繁，请稍后再试。", true);
+            throw new WebHubException(429, "rate_limited", L.Z("配对请求过于频繁，请稍后再试。"), true);
 
-        string name = string.IsNullOrWhiteSpace(deviceName) ? "浏览器" : deviceName.Trim();
+        string name = string.IsNullOrWhiteSpace(deviceName) ? L.Z("浏览器") : deviceName.Trim();
         if (name.Length > 80) name = name[..80];
         var now = _clock();
         var result = new WebHubPairingRequestResult(
@@ -290,7 +290,7 @@ public sealed class WebHubAuthManager : IDisposable
         {
             SweepPendingLocked(_clock());
             if (!_pending.TryGetValue(pairingId ?? "", out var pending) || pending.Consumed)
-                throw new WebHubException(404, "pairing_not_found", "配对请求不存在或已处理。");
+                throw new WebHubException(404, "pairing_not_found", L.Z("配对请求不存在或已处理。"));
             pending.Approved = true;
             pending.ApprovedRole = WebHubRoles.Admin;
         }
@@ -309,9 +309,9 @@ public sealed class WebHubAuthManager : IDisposable
         ObjectDisposedException.ThrowIf(_disposed, this);
         string ip = string.IsNullOrWhiteSpace(remoteIp) ? "unknown" : remoteIp;
         if (!_pairConfirmLimiter.TryAcquire(ip))
-            throw new WebHubException(429, "rate_limited", "配对确认过于频繁，请稍后再试。", true);
+            throw new WebHubException(429, "rate_limited", L.Z("配对确认过于频繁，请稍后再试。"), true);
         if (_codeFailures.IsLockedOut(ip))
-            throw new WebHubException(429, "pairing_attempts_exceeded", "配对码错误次数过多，请一分钟后重新发起配对。", true);
+            throw new WebHubException(429, "pairing_attempts_exceeded", L.Z("配对码错误次数过多，请一分钟后重新发起配对。"), true);
 
         string codeHash = HashToken((code ?? "").Trim().ToUpperInvariant());
         lock (_sync)
@@ -320,7 +320,7 @@ public sealed class WebHubAuthManager : IDisposable
             if (!_pending.TryGetValue(pairingId ?? "", out var pending) || pending.Consumed)
             {
                 Audit.Write("anonymous", "none", "pairing.confirm", pairingId ?? "", pairingId ?? "", "failed", "pairing_not_found");
-                throw new WebHubException(400, "pairing_not_found", "配对请求不存在或已被使用。");
+                throw new WebHubException(400, "pairing_not_found", L.Z("配对请求不存在或已被使用。"));
             }
             if (!FixedHashEquals(codeHash, pending.CodeHash))
             {
@@ -330,15 +330,15 @@ public sealed class WebHubAuthManager : IDisposable
                 if (exhausted) _pending.Remove(pending.PairingId);
                 Audit.Write("anonymous", "none", "pairing.confirm", pending.DeviceName, pending.PairingId, "failed", "pairing_code_invalid");
                 if (exhausted)
-                    throw new WebHubException(429, "pairing_attempts_exceeded", "配对码错误次数已达上限，本次配对已失效。", false);
-                throw new WebHubException(403, "pairing_code_invalid", "配对码不正确。", false,
+                    throw new WebHubException(429, "pairing_attempts_exceeded", L.Z("配对码错误次数已达上限，本次配对已失效。"), false);
+                throw new WebHubException(403, "pairing_code_invalid", L.Z("配对码不正确。"), false,
                     new { attemptsRemaining = Math.Max(0, _maxAttempts - pending.Attempts) });
             }
 
             if (!pending.Approved)
             {
                 Audit.Write("anonymous", "none", "pairing.confirm", pending.DeviceName, pending.PairingId, "pending", "pairing_pending_confirmation");
-                throw new WebHubException(409, "pairing_pending_confirmation", "配对码已验证，请在 Windows 主机的 AirToss 网页中枢面板中确认授权。", true,
+                throw new WebHubException(409, "pairing_pending_confirmation", L.Z("配对码已验证，请在 Windows 主机的 AirToss 网页中枢面板中确认授权。"), true,
                     new { status = "pending_host_confirmation", pairingId = pending.PairingId });
             }
 
@@ -402,7 +402,7 @@ public sealed class WebHubAuthManager : IDisposable
     {
         if (string.IsNullOrEmpty(csrfToken) ||
             !FixedTextEquals(csrfToken, session.CsrfToken))
-            throw new WebHubException(403, "csrf_invalid", "CSRF 校验失败，请刷新页面后重试。");
+            throw new WebHubException(403, "csrf_invalid", L.Z("CSRF 校验失败，请刷新页面后重试。"));
     }
 
     public WebHubDeviceView[] ListDevices(HubCaller caller)
@@ -420,12 +420,12 @@ public sealed class WebHubAuthManager : IDisposable
     public void RevokeDevice(HubCaller caller, string targetDeviceId, bool confirmed, string? requestId = null)
     {
         if (!confirmed)
-            throw new WebHubException(400, "confirmation_required", "吊销设备凭据需要明确确认。");
+            throw new WebHubException(400, "confirmation_required", L.Z("吊销设备凭据需要明确确认。"));
         lock (_sync)
         {
             int index = _devices.FindIndex(d => string.Equals(d.DeviceId, targetDeviceId, StringComparison.Ordinal));
             if (index < 0)
-                throw new WebHubException(404, "device_not_found", "未找到要吊销的设备。");
+                throw new WebHubException(404, "device_not_found", L.Z("未找到要吊销的设备。"));
             if (!_devices[index].Revoked)
             {
                 _devices[index] = _devices[index] with { Revoked = true, LastActivityAt = _clock() };
@@ -451,7 +451,7 @@ public sealed class WebHubAuthManager : IDisposable
         try { _store.Save(_devices); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException)
         {
-            throw new WebHubException(503, "credential_store_failed", "凭据保存失败，操作未生效。", true);
+            throw new WebHubException(503, "credential_store_failed", L.Z("凭据保存失败，操作未生效。"), true);
         }
     }
 

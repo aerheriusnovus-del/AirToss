@@ -73,6 +73,7 @@ pub struct LatencyStatusView {
     pub buffered_queue_ms: f64,
     pub receiver_latency_ms: f64,
     pub estimated_effective_latency_ms: f64,
+    pub smooth_min_ms: f64,
     pub user_target_ms: f64,
     pub is_settled: bool,
     pub applied_generation: u64,

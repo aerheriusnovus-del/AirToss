@@ -7,7 +7,9 @@ namespace AirToss.Core;
 public static class L
 {
     private static readonly Dictionary<string, string> Chinese = LoadDictionary("AirToss.Core.Strings.zh.json");
+    private static readonly Dictionary<string, string> English = LoadDictionary("AirToss.Core.Strings.en.json");
     private static readonly Dictionary<string, string> EnglishFromChinese = BuildChineseLookup();
+    private static readonly Dictionary<string, string> ChineseKeyForEnglish = BuildReverseLookup();
     private static readonly object Gate = new();
     private static volatile bool _isChinese;
     private static string _preference = "system";
@@ -109,12 +111,32 @@ public static class L
         {
             if (!result.ContainsKey(pair.Value)) result[pair.Value] = pair.Key;
         }
-        foreach (var pair in LoadDictionary("AirToss.Core.Strings.en.json"))
+        foreach (var pair in English)
         {
             result[pair.Key] = pair.Value;
         }
         return result;
     }
+
+    private static Dictionary<string, string> BuildReverseLookup()
+    {
+        var result = new Dictionary<string, string>(StringComparer.Ordinal);
+        var counts = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var value in English.Values)
+        {
+            counts[value] = counts.TryGetValue(value, out var count) ? count + 1 : 1;
+        }
+        foreach (var pair in English)
+        {
+            if (counts[pair.Value] == 1 && !result.ContainsKey(pair.Value))
+                result[pair.Value] = pair.Key;
+        }
+        return result;
+    }
+
+    /// <summary>Maps an already-localized English display string back to its canonical Chinese dictionary key when possible.</summary>
+    public static string CanonicalKey(string text) =>
+        ChineseKeyForEnglish.TryGetValue(text, out var key) ? key : text;
 
     private static Dictionary<string, string> LoadDictionary(string resourceName)
     {

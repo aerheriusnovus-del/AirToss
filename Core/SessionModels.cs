@@ -167,7 +167,7 @@ public sealed record EngineNotice(
         item.Text("code", "engine_error"),
         item.Text("host"),
         item.Text("channel"),
-        item.Text("message", L.Get("Audio engine error.")),
+        L.Z(item.Text("message", L.Get("Audio engine error."))),
         item.Boolean("retryable"));
 
     /// <summary>Maps common Windows Core Audio HRESULTs and loopback errors to actionable Chinese diagnostics.</summary>
@@ -192,9 +192,10 @@ public sealed record EngineNotice(
             string headline;
             if (Describe(Message) is { } match)
             {
+                string hint = L.Z(match.Hint);
                 headline = match.Tag is { Length: > 0 } tag
-                    ? L.Z("{0}（{1}）", match.Hint, tag)
-                    : L.Z("{0}（{1}）", match.Hint, Message);
+                    ? L.Z("{0}（{1}）", hint, tag)
+                    : L.Z("{0}（{1}）", hint, Message);
                 if (code == "engine_error") code = "";
             }
             else

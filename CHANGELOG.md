@@ -2,6 +2,22 @@
 
 All notable user-facing changes to AirToss are documented in this file.
 
+## [2.0.1] - 2027-01-02
+
+Maintenance release focused on smooth-latency reliability, selectable transition strategies, and localization.
+
+### Windows desktop
+
+- Added selectable latency transition strategies: **Instant disconnect switch**, **Seamless long transition** (about 1.2% buffer change per second), **Fast smooth** (10%), **Balanced** (5%), **Quality first** (2.5%), and **Resample fallback** (changes pitch).
+- Instant mode reconnects cleanly on the next latency change without time-stretching; selecting it without changing the target does not reconnect.
+- Added a gentle long-transition profile to the Rust engine and advertised it through engine capabilities.
+- Reduced the minimum smooth latency: WSOLA analysis window is now 12 ms with a proportional output cushion, and targets below 170 ms use a 100 ms speaker base buffer (with one-time non-seamless reconfiguration when crossing from the 120 ms base).
+- Smooth transitions that cannot reach a target below the measured fixed pipeline floor now report an explicit failure reason instead of falsely settling, and expose the live `smooth_min_ms` floor.
+- Kept speaker base buffer at or above the tested safe floor and preserved smooth transitions for 180 ms targets.
+- Completed English localization for dynamic controls, flyout menus, records, diagnostics, update checks, LAN/WebHub status, and engine failure reasons.
+- Language switching now refreshes immediately after host acknowledgement, rebuilds code-generated controls, and clears old-language event text to avoid mixed Chinese/English UI.
+- Optimized the audio path: WSOLA alignment search no longer allocates temporary vectors per hop, removed an unused per-chunk error calculation and compiler warning, and precompiled the engine failure-reason regular expression.
+
 ## [2.0.0] - 2027-01-01
 
 AirToss 2.0 expands the original Windows sender into a cross-device audio and control suite. This release includes Windows v2.0.0, the new Android v2.1.0 application, the Web Hub hosted by Windows, and browser extension v1.5.0.

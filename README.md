@@ -46,7 +46,7 @@ The optional Chrome/Edge MV3 companion extension follows the host's estimated-ef
 
 ## Platform matrix
 
-| Capability | Windows v2.0.0 | Android v2.1.0 | Web Hub |
+| Capability | Windows v2.0.1 | Android v2.1.0 | Web Hub |
 | --- | --- | --- | --- |
 | AirPlay 2 audio streaming | Yes | Yes | No; control plane only |
 | One HomePod or one stereo pair | Yes | Yes | Displays and controls supported senders |
@@ -75,7 +75,7 @@ Other AirPlay receivers and multi-room groups containing more than a single ster
 
 ### Windows
 
-1. Download the AirToss **v2.0.0** Windows package from [GitHub Releases](https://github.com/aerheriusnovus-del/AirToss/releases).
+1. Download the AirToss **v2.0.1** Windows package from [GitHub Releases](https://github.com/aerheriusnovus-del/AirToss/releases).
 2. Verify the downloaded file against the published `SHA256SUMS.txt` before installation.
 3. Run the installer or use the provided portable package, then start AirToss.
 4. Allow private-network access only when you intend to use LAN features.

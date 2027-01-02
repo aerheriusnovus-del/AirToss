@@ -12,7 +12,7 @@ internal sealed class Journal
     readonly Queue<Entry> events = new();
     readonly List<Entry> preview = new(3);
     readonly Queue<Sample> samples = new();
-    readonly Queue<string> diagnosticLogs = new();
+    readonly Queue<(DateTime Time, string Source, string Line)> diagnosticLogs = new();
     string? connection, warning;
     PlaybackState? previous;
     long? underruns, expired, retransmits, lastRttSeq;
@@ -46,13 +46,24 @@ internal sealed class Journal
         lock (diagnosticLogs)
         {
             while (diagnosticLogs.Count >= MaxDiagnosticLogs) diagnosticLogs.Dequeue();
-            diagnosticLogs.Enqueue($"[{DateTime.Now:HH:mm:ss}] [{source}] {clean}");
+            diagnosticLogs.Enqueue((DateTime.Now, source, clean));
         }
     }
 
     public string DiagnosticLogsText()
     {
-        lock (diagnosticLogs) return string.Join(Environment.NewLine, diagnosticLogs);
+        lock (diagnosticLogs)
+            return string.Join(Environment.NewLine,
+                diagnosticLogs.Select(entry => $"[{entry.Time:HH:mm:ss}] [{L.Z(entry.Source)}] {entry.Line}"));
+    }
+
+    /// <summary>Drops already-localized event text so a language switch never mixes old and new languages.</summary>
+    public void ClearForLanguageChange()
+    {
+        events.Clear();
+        preview.Clear();
+        lastReportLogged = null;
+        Revision++;
     }
 
     public Entry[] Events() => events.Reverse().ToArray();
@@ -229,7 +240,7 @@ internal sealed class Journal
             details.Append(L.Z(" · 收敛 {0:F2} s", conv / 1000.0));
         if (report.FinalAppliedExtraMs is { } applied && report.Status == "settled")
             details.Append(L.Z(" · 实测附加 {0:F2} ms", applied));
-        if (!string.IsNullOrWhiteSpace(report.FailureReason)) details.Append($" · {report.FailureReason}");
+        if (!string.IsNullOrWhiteSpace(report.FailureReason)) details.Append($" · {DelayTransitionReport.DisplayFailureReason(report.FailureReason)}");
         if (report.Status is "fallback_restart" or "fallback_completed") details.Append(L.Z(" · 此路径有会话重建，不计为无感切换"));
         Add(report.Status == "failed" ? "异常" : "延迟", summary, details.ToString());
     }
