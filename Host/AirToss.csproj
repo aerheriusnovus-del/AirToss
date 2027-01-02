@@ -13,7 +13,7 @@
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="../Core/AirToss.Core.csproj" />
-    <PackageReference Include="NAudio.Wasapi" Version="2.2.1" />
+    <PackageReference Include="NAudio.Wasapi" Version="3.4.0" />
     <Compile Include="../Shared/Protocol.cs" />
     <Compile Include="../Shared/Studio.cs" />
     <EmbeddedResource Include="WebHub/index.html" LogicalName="AirToss.WebHub.index.html" />
